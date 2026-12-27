@@ -75,4 +75,4 @@ jobs:
           fi
           [ "$state" = true ] && gh release delete "$tag" --yes
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Тропоклад OS ${tag#v}" \
-            --notes-file docs/RELEASE.md out/*.iso out/*.sha256
+            --notes-file docs/RELEASE.md out/*.iso out/*.sha256 out/*.pkg.tar.zst

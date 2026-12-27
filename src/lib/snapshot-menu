@@ -1,0 +1,35 @@
+#!/bin/bash
+# Список снимков в меню загрузки нужен, когда система уже не грузится, поэтому пропадать ему нельзя.
+# grub-btrfs убирает старый список в .bkp, пишет новый и не сбрасывает его на диск. Выдернули питание в первые полминуты
+# после снимка: на диске остаётся один .bkp, и пункта со снимками в меню нет.
+# Здесь два лекарства: запасной пункт, который открывает .bkp, и новый список, если прежний пропал или отстал.
+set -uo pipefail
+grub=${GRUB:-/boot/grub} snapshots=${SNAPSHOTS:-/.snapshots} make=${MAKE:-/etc/grub.d/41_snapshots-btrfs}
+list=$grub/grub-btrfs.cfg own=$grub/custom.cfg
+
+# Вошли в снимок: корень временный, меню настоящей системы отсюда не видно.
+[[ $(findmnt -no FSTYPE /) != overlay || -n ${GRUB:-} ]] || exit 0
+[[ -f $grub/grub.cfg ]] || exit 0
+
+if ! grep -qsF '# tropo: spare menu' "$own"; then
+    # shellcheck source=../share/brand
+    . "${BRAND:-/usr/share/tropo/brand}"
+    {
+        if [[ -f $own ]]; then cat "$own"; fi      # свои пункты человека остаются
+        cat << END
+# tropo: spare menu
+if [ ! -s "\${prefix}/grub-btrfs.cfg" -a -s "\${prefix}/grub-btrfs.cfg.bkp" ]; then
+submenu '$BRAND_LATIN snapshots' {
+    configfile "\${prefix}/grub-btrfs.cfg.bkp"
+}
+fi
+# tropo: end
+END
+    } > "$own.new" && sync "$own.new" && mv -f "$own.new" "$own"
+fi
+
+if [[ ! -s $list || $snapshots -nt $list ]]; then
+    [[ -s $list ]] || rm -f "$list"                 # пустой лёг бы поверх целого .bkp
+    "$make" > /dev/null
+fi
+sync -f "$grub"                                     # GRUB не читает журнал btrfs, нужна полная запись

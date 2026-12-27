@@ -537,7 +537,8 @@ def restart_service(name: str = "", **_) -> Result:
 def undo(**_) -> Result:
     last = _load("last.json", {})
     if not last:
-        return Result("Я тут ничего не менял, возвращать нечего.", False)
+        return Result("Сам я тут ничего не менял. То, что сделано в окне «Тропо», отменяется там: "
+                      "открой нужный шаг и нажми «Отменить этот шаг».", False)
     return _question(f"Вернуть как было до того, как я {last['said']}?", "undo", {"id": last["id"]},
                      f"вернул всё, как было до того, как {last['said']}")
 

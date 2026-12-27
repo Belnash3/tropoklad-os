@@ -400,9 +400,27 @@ def repair(p: known.Problem, goal: str, screen: Screen, by: str, auto: bool = Fa
     return report
 
 
+def undo_last(goal: str, screen: Screen) -> Report:
+    """«Отмени» словами: то же, что кнопка у последнего шага. Какой это шаг, говорим до отмены."""
+    try:
+        row = journal.get()
+        title = "; ".join(describe(n, a, tech=False) for n, a in json.loads(row["steps"]))
+        if screen.ask is None:
+            return Report(goal, f"Последний шаг: {title}. Отменить его: sudo tropo undo {row['id']}", answered=True)
+        if not screen.ask(f"Отменить последний шаг: {title}?"):
+            return Report(goal, "Ничего не менял. Другой шаг отменяется в окне «Тропо»: "
+                                "открой его на тропе и нажми «Отменить этот шаг».", answered=True)
+        engine.undo(row["id"])
+    except (TropoError, OSError) as error:
+        return Report(goal, str(error), answered=True)
+    return Report(goal, f"Отменил: {title}.", answered=True)
+
+
 def request(goal: str, screen: Screen) -> Report:
     if answer := known.help_text(goal):
         return Report(goal, answer, answered=True)
+    if known.undoing(goal):
+        return undo_last(goal, screen)
     if program := known.installation(goal):
         if not program.steps:
             return Report(goal, program.text, answered=True)

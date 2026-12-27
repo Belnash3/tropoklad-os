@@ -15,8 +15,10 @@ import os
 import re
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
+from xml.etree import ElementTree
 
 from .base import TropoError, sh, write_atomic
 
@@ -82,12 +84,27 @@ def revert(before: int, after: int) -> None:
 
 def listing() -> list[dict[str, str]]:
     r = sh("snapper", "-c", "root", "--csvout", "list", "--columns", "number,type,date,description")
+    if not r.ok:
+        return _notes()
     rows = []
     for line in r.out.splitlines()[1:]:
         part = line.split(",", 3)
         if len(part) == 4 and part[0].isdigit() and part[0] != "0":
             rows.append(dict(zip(("num", "type", "date", "text"), part, strict=True)))
     return rows
+
+
+def _notes() -> list[dict[str, str]]:
+    """Тот же список из записей рядом со снимками. Вошли в снимок из меню загрузки: корень там временный, snapper молчит."""
+    rows = []
+    with suppress(OSError):                     # не root: в /.snapshots не пустят
+        for path in SNAPSHOTS.glob("[0-9]*/info.xml"):
+            with suppress(OSError, ElementTree.ParseError, ValueError):     # один испорченный снимок остальных не прячет
+                note = ElementTree.parse(path)
+                at = datetime.fromisoformat(note.findtext("date", "")).replace(tzinfo=UTC).astimezone()
+                rows.append({"num": str(int(path.parent.name)), "type": note.findtext("type", ""),
+                             "date": f"{at:%Y-%m-%d %H:%M:%S}", "text": note.findtext("description", "")})
+    return sorted(rows, key=lambda row: int(row["num"]))
 
 
 def find_file(path: str) -> tuple[int, Path] | None:

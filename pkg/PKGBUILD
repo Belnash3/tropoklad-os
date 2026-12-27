@@ -2,7 +2,7 @@
 # Собрать и поставить поверх установленной системы: cd pkg && makepkg -si
 
 pkgname=tropoklad
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Агент Тропоклад OS: чинит систему и возвращает всё как было"
 arch=(any)
@@ -12,7 +12,7 @@ depends=(python archlinux-appstream-data snapper snap-pac btrfs-progs grub-btrfs
 optdepends=("libnotify: сообщения агента на рабочем столе"
             "kirigami: окно «Тропо»"
             "plasma5support: окно «Тропо»")
-backup=(etc/tropo/agent.toml etc/tropo/channels.txt etc/tropo/club.url etc/plasmalogin.conf etc/firefox/policies/policies.json)
+backup=(etc/tropo/agent.toml etc/tropo/channels.txt etc/tropo/club.url etc/plasmalogin.conf etc/xdg/krunnerrc etc/firefox/policies/policies.json)
 
 package() {
     # Общему списку ключей pacman их не отдаём: иначе наш ключ подписывал бы и пакеты Arch.
@@ -39,8 +39,10 @@ package() {
     install -Dm644 "$s/share/hand.policy" "$pkgdir/usr/share/polkit-1/actions/org.tropoklad.hand.policy"
     install -Dm644 "$s/share/disk-heat.rules" "$pkgdir/usr/lib/udev/rules.d/70-tropoklad-disk-heat.rules"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$s"/systemd/*.{service,timer,path}
+    install -Dm644 "$s/systemd/remount-fs.conf" "$pkgdir/usr/lib/systemd/system/systemd-remount-fs.service.d/50-tropo.conf"
+    install -Dm644 "$s/systemd/grub-btrfsd.conf" "$pkgdir/usr/lib/systemd/system/grub-btrfsd.service.d/50-tropo.conf"
     mkdir -p "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
-    ln -s ../tropo-after-update.service ../systemd-oomd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    ln -s ../tropo-after-update.service ../tropo-snapshot-menu.path ../systemd-oomd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
     # Нехватка памяти: сжатая подкачка с первой загрузки и защита от зависания.
     install -Dm644 -t "$pkgdir/usr/lib/systemd" "$s/memory/zram-generator.conf"
     install -Dm644 "$s/memory/app.slice.conf" "$pkgdir/usr/lib/systemd/user/app.slice.d/50-tropo.conf"
@@ -63,7 +65,7 @@ package() {
     install -Dm644 -t "$pkgdir/usr/share/tropo" "$look"/{bashrc,grub.png}
     install -Dm644 -t "$pkgdir/usr/share/color-schemes" "$look/Tropoklad.colors"
     install -Dm644 -t "$pkgdir/usr/share/konsole" "$look"/Tropoklad.{colorscheme,profile}
-    install -Dm644 -t "$pkgdir/etc/xdg" "$look"/{konsolerc,kscreenlockerrc,kwinrc,plasmarc}
+    install -Dm644 -t "$pkgdir/etc/xdg" "$look"/{konsolerc,krunnerrc,kscreenlockerrc,kwinrc,plasmarc}
     cat "$look/Tropoklad.colors" "$look/kdeglobals" | install -Dm644 /dev/stdin "$pkgdir/etc/xdg/kdeglobals"
     install -Dm644 -t "$pkgdir/etc" "$look/plasmalogin.conf"
     local share=$pkgdir/usr/share w p

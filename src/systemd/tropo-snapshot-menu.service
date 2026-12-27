@@ -1,0 +1,6 @@
+[Unit]
+Description=Записать список снимков из меню загрузки на диск
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sync -f /boot/grub

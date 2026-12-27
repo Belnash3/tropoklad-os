@@ -50,6 +50,7 @@ cat >> "$profile/profiledef.sh" <<END
 
 # ---------- $BRAND_LATIN ----------
 iso_name="$BRAND_ID"
+iso_version="$(sed -n 's/^pkgver=//p' "$repo/pkg/PKGBUILD")"
 iso_label="TROPO_\$(date --date="@\${SOURCE_DATE_EPOCH:-\$(date +%s)}" +%Y%m)"
 iso_publisher="$BRAND_LATIN"
 iso_application="$BRAND_LATIN installer, based on Arch Linux"
@@ -61,8 +62,9 @@ END
 
 echo "==> Образ"
 mkarchiso -v -w "$work/iso" -o "$out" "$profile"
+cp "$work"/pkg/"$BRAND_ID"-[0-9]*.pkg.tar.zst "$out/"      # тот же пакет отдельно: им обновляют уже стоящую систему
 cd "$out"
-for f in "$BRAND_ID"-*.iso; do sha256sum "$f" > "$f.sha256"; done
+for f in "$BRAND_ID"-*.{iso,pkg.tar.zst}; do sha256sum "$f" > "$f.sha256"; done
 if [[ -n ${TROPO_SIGNING_KEY:-} ]]; then
     [[ -f $TROPO_SIGNING_KEY ]] || { echo "Нет закрытого ключа подписи: $TROPO_SIGNING_KEY" >&2; exit 1; }
     for f in "$BRAND_ID"-*.iso; do

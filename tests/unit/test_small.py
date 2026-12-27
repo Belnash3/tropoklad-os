@@ -184,6 +184,74 @@ Keywords=нейросети;гайды;инструкции;
         self.assertFalse(known.help_text("Покажи, как пользоваться принтером"))
         self.assertFalse(known.help_text("что ты умеешь и поставь vlc"))
 
+    def test_snapshot_menu(self):
+        """Живая проба 27.12: рывок питания через 10-36 секунд после снимка оставлял меню загрузки без снимков."""
+        grub, snapshots, make = self.home / "grub", self.home / "snapshots", self.home / "make"
+        grub.mkdir()
+        snapshots.mkdir()
+        (grub / "grub.cfg").touch()
+        make.write_text(f'#!/bin/sh\n[ -s {grub}/grub-btrfs.cfg.bkp ] && cp {grub}/grub-btrfs.cfg.bkp {grub}/seen\n'
+                        f'echo новый > {grub}/grub-btrfs.cfg\n')
+        make.chmod(0o755)
+        env = dict(os.environ, GRUB=str(grub), SNAPSHOTS=str(snapshots), MAKE=str(make), BRAND=str(SRC / "share/brand"))
+        menu, spare, own = grub / "grub-btrfs.cfg", grub / "grub-btrfs.cfg.bkp", grub / "custom.cfg"
+
+        def boot():
+            subprocess.run([SRC / "lib/snapshot-menu"], env=env, check=True, timeout=20)
+
+        own.write_text("menuentry 'моё' {\n}\n")
+        menu.write_text("прежний")
+        os.utime(snapshots, (1, 1))
+        boot()
+        self.assertEqual(menu.read_text(), "прежний")                   # цел и свежий: не трогаем
+        text = own.read_text()
+        self.assertTrue(text.startswith("menuentry 'моё'"))
+        self.assertIn("submenu 'Tropoklad OS snapshots'", text)
+        self.assertIn('configfile "${prefix}/grub-btrfs.cfg.bkp"', text)
+        for left in (None, ""):                                         # пропал или лёг на диск пустым
+            menu.unlink()
+            if left is not None:
+                menu.write_text(left)
+            spare.write_text("запасной")
+            boot()
+            self.assertEqual(menu.read_text(), "новый\n")
+            self.assertEqual((grub / "seen").read_text(), "запасной")
+        menu.write_text("отстал")
+        os.utime(menu, (2, 2))
+        os.utime(snapshots)
+        boot()
+        self.assertEqual(menu.read_text(), "новый\n")
+        self.assertEqual(own.read_text(), text)                         # запасной пункт один
+        from tropo import snap
+        own.write_text(text + "# tropo: way back\nx\n# tropo: end\n")
+        self.assertEqual(snap.WAY.sub("", own.read_text()), text)       # пункт обновления уходит, этот остаётся
+
+    def test_undo_by_words(self):
+        """Живая проба 27.12: «отмени» без нейросети отвечало «Не нашёл знакомых поломок»."""
+        from tropo import agent, engine, journal, known
+        for text in ("отмени", "Отмени!", "отмени последнее", "отмени установку", "верни как было", "Верни всё как было.",
+                     "откати назад", "отменить последний шаг", "отмени, пожалуйста"):
+            self.assertTrue(known.undoing(text), text)
+        for text in ("отмени печать", "отмени напоминания", "отмена не работает", "верни звук", "отмени и поставь vlc",
+                     "верни как было вчера"):
+            self.assertFalse(known.undoing(text), text)
+        asked = []
+        no, yes = (agent.Screen(ask=lambda text, answer=answer: asked.append(text) or answer) for answer in (False, True))
+        with patch.object(engine, "undo") as undo, patch.object(known, "scan", side_effect=AssertionError):
+            self.assertIn("Отменять нечего", agent.request("отмени", yes).summary)
+            self.assertFalse(asked)
+            journal.finish(journal.add("человек", "", "", [("install_package", {"package": "krita"})], 1, "started"), "done", 2)
+            journal.finish(journal.add("человек", "", "", [("install_package", {"package": "vlc"})], 3, "started"), "done", 4)
+            self.assertIn("Отменить этот шаг", agent.request("отмени", no).summary)
+            undo.assert_not_called()
+            self.assertIn("sudo tropo undo 2", agent.request("отмени", agent.Screen()).summary)
+            undo.assert_not_called()
+            self.assertEqual(agent.request("отмени", yes).summary, "Отменил: установить vlc.")
+            undo.assert_called_once_with(2)
+            self.assertEqual(asked[-1], "Отменить последний шаг: установить vlc?")
+            undo.side_effect = engine.TropoError("В снимке отменять нельзя.")
+            self.assertEqual(agent.request("отмени", yes).summary, "В снимке отменять нельзя.")
+
     def test_crew_diagnosis(self):
         from tropo import crew, journal
         unit = "systemd-timesyncd.service"

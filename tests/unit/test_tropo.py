@@ -632,6 +632,33 @@ class Changes(Base):
         agent.run("цель", agent.Screen(say=lambda _: None), "агент", look_only=True)
         self.assertEqual(self.log, [])
 
+    def test_snapshots_from_inside_a_snapshot(self):
+        """Живая проба 27.12: вошли в снимок из меню загрузки, snapper там не отвечает, описания пропадали."""
+        from tropo import cli, snap
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        notes, asked = home / "snapshots", mock.Mock(return_value=False)
+        for num, at, text in ((10, "2026-12-27 08:31:37", "before undo 1"), (2, "2026-12-27 08:22:50", "clean install"),
+                              (3, "когда-то", "испорчен"), (4, "2026-12-27 08:30:00", "")):
+            (notes / str(num)).mkdir(parents=True)
+            (notes / str(num) / "info.xml").write_text(
+                f"<?xml version='1.0'?><snapshot><type>single</type><num>{num}</num><date>{at}</date>"
+                f"<description>{text}</description></snapshot>")
+        (notes / "5").mkdir()
+        (notes / "5/info.xml").write_text("<snapsh")
+        self.patch(snap, "SNAPSHOTS", notes)
+        self.patch(snap, "sh", lambda *a, **k: Done(1, "IO Error (query default id failed, subvolume is not a btrfs subvolume)."))
+        self.patch(cli, "root", mock.Mock())
+        self.assertEqual([(s["num"], s["text"]) for s in snap.listing()],
+                         [("2", "clean install"), ("4", ""), ("10", "before undo 1")])
+        self.assertRegex(snap.listing()[0]["date"], r"^2026-12-2\d \d\d:\d\d:50$")
+        self.patch(cli, "yes", asked)
+        for num, words in ((2, "к снимку 2 (чистая установка)."), (10, "к снимку 10 (перед отменой изменения 1)."),
+                           (4, "к снимку 4.")):
+            cli.cmd_rollback(mock.Mock(snapshot=num, yes=False, lines=False))
+            self.assertIn(words, asked.call_args[0][0])
+        self.patch(snap, "SNAPSHOTS", home / "нет")
+        self.assertEqual(snap.listing(), [])
+
     def test_rollback_marks_journal(self):
         r = self.go()
         journal.set_tweak("zram", "done", r.id)

@@ -1,0 +1,3 @@
+# Поиск со стола предлагал «Установить Krita…» и выдавал ошибку: магазина Discover у нас нет, программы ставит Тропо.
+[Plugins]
+krunner_appstreamEnabled=false

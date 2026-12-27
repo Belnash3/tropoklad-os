@@ -539,7 +539,7 @@ def cmd_rollback(a: argparse.Namespace) -> None:
         num = journal.get()["pre"]
     text = next((about(s["num"], s["text"]) for s in snap.listing() if s["num"] == str(num)), "")
     ask = lines_screen(True).ask if getattr(a, "lines", False) else yes
-    if not a.yes and not ask(f"Верну всю систему к снимку {num} ({text}).\n"
+    if not a.yes and not ask(f"Верну всю систему к снимку {num}{f' ({text})' if text else ''}.\n"
                              "Домашние папки, нейросети и журналы останутся. Нужна перезагрузка."):
         return
     with engine.alone():
