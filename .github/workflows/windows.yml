@@ -1,7 +1,9 @@
 name: Windows
 on:
+  # Кнопкой: собрать программу для выпуска из открытого кода.
+  workflow_dispatch:
   push:
-    branches: ["windows/**"]
+    branches: [main, "windows/**"]
     paths: ["windows/**", "!windows/**.md", ".github/workflows/windows.yml"]
   pull_request:
     paths: ["windows/**", "!windows/**.md", ".github/workflows/windows.yml"]
@@ -17,7 +19,7 @@ jobs:
   windows:
     name: Программа под Windows
     # Ветку windows/… уже проверил запуск по push, второй раз за тот же код не платим.
-    if: github.event_name == 'push' || !startsWith(github.head_ref, 'windows/')
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'windows/')
     runs-on: windows-latest
     timeout-minutes: 10
     defaults:
@@ -28,7 +30,18 @@ jobs:
       - name: Собрать
         run: dotnet build -c Release
       - name: Проверки логики
-        run: tests/bin/Release/net48/Tests.exe
+        run: |
+          tests/bin/Release/net48/Tests.exe
+          if ($LASTEXITCODE) { throw "Поделиться мощностью: не прошло $LASTEXITCODE" }
+          terminal-tests/bin/Release/net48/TerminalTests.exe
+          if ($LASTEXITCODE) { throw "Тропо: не прошло $LASTEXITCODE" }
+          terminal/bin/Release/net48/Tropo.exe --version
+      - name: Сумма Tropo.exe
+        run: |
+          $sum = (Get-FileHash terminal/bin/Release/net48/Tropo.exe).Hash.ToLower()
+          "$sum  Tropo.exe"
+          # Без перевода строки по-виндовому: иначе sha256sum -c на Linux не найдёт файл.
+          "$sum  Tropo.exe`n" | Set-Content -NoNewline terminal/bin/Release/net48/Tropo.exe.sha256
       - name: Снять окно
         run: |
           $p = Start-Process app/bin/Release/net48/TropoShare.exe -ArgumentList '--snimok', "$PWD\okno.png" -PassThru
@@ -42,3 +55,11 @@ jobs:
           path: |
             windows/app/bin/Release/net48/TropoShare.exe
             windows/okno.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tropo
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            windows/terminal/bin/Release/net48/Tropo.exe
+            windows/terminal/bin/Release/net48/Tropo.exe.sha256

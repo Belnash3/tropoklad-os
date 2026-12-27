@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="app/TropoShare.csproj" />
   <Project Path="tests/Tests.csproj" />
+  <Project Path="terminal/Tropo.csproj" />
+  <Project Path="terminal-tests/TerminalTests.csproj" />
 </Solution>
