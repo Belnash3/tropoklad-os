@@ -11,18 +11,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 
 class Upgrade(unittest.TestCase):
     def setUp(self):
-        from tropo import crew, engine, fetch, health, journal, upgrade
+        from tropo import crew, engine, fetch, games, health, journal, upgrade
         from tropo.base import Done
 
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.plan = upgrade.Plan(2, 5000000, 20000000, 10000000, 0, [])
         self.lock = self.root / 'db.lck'
+        conf = self.root / 'pacman.conf'
+        conf.write_text('[options]\n[core]\nInclude = /etc/pacman.d/mirrorlist\n')
         for module, name, value in (
             (engine, 'STATE', self.root), (journal, 'STATE', self.root), (journal, 'DB', self.root / 'journal'),
             (upgrade, 'PROC', self.root), (upgrade, 'LOCK', self.lock), (upgrade, 'LOG', self.root / 'log'),
             (upgrade, 'NET', self.root / 'net'),
             (upgrade, 'ETC', self.root), (upgrade, 'MODULES', self.root), (crew, 'POWER', self.root / 'power'),
-            (engine, 'SETTLE', 0),
+            (engine, 'SETTLE', 0), (games, 'CONF', conf),
         ):
             self.enterContext(patch.object(module, name, value))
         self.space = self.enterContext(patch.object(upgrade.shutil, 'disk_usage', return_value=Mock(free=5e9)))
@@ -213,14 +215,14 @@ class Upgrade(unittest.TestCase):
 
     def test_no_internet_touches_nothing(self):
         from tropo import engine, fetch, journal
-        from tropo.base import TropoError
+        from tropo.base import Done, TropoError
 
         self.fetch.side_effect = fetch.Offline('Интернета нет уже 5 минут. Скачано 40 МБ из 90, это сохранено.')
         with self.assertRaisesRegex(TropoError, 'это сохранено. Ничего не менял. Проверь интернет и повтори'):
             self.apply()
         with patch.object(fetch, 'wanted', return_value=[]) as wanted, patch.object(fetch, 'load') as load:
             load.side_effect = fetch.Gone('Файла vlc уже нет.')
-            with (patch('tropo.actions.check_repo_package', side_effect=lambda a: a),
+            with (patch('tropo.actions.sh', return_value=Done(0, '')),
                   self.assertRaisesRegex(TropoError, 'Обнови систему и повтори')):
                 engine.apply([('install_package', {'package': 'vlc'})], 'vlc', '', 'человек')
             self.assertEqual(wanted.call_args.args[3:], ('-S', '--needed', 'vlc'))

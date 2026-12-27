@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -340,7 +341,9 @@ class Crew(unittest.TestCase):
         text = '- "Почему"\nпропадала сеть?'
         self.ask.side_effect = [{"tasks": PLAN["tasks"][:1]}, step("finish", summary="Ответ про роутер")]
         stream = io.StringIO(json.dumps(text) + "\n")
-        with patch.object(cli, "root"), patch.object(sys, "stdin", stream), redirect_stdout(io.StringIO()) as out:
+        # Без подмены прав просьба ушла бы в настоящий sudo.
+        with (patch.object(cli, "root"), patch.object(cli, "os", Mock(wraps=os, geteuid=lambda: 0)),
+              patch.object(sys, "stdin", stream), redirect_stdout(io.StringIO()) as out):
             self.assertEqual(cli.main(["crew", "--lines"]), 0)
             self.assertEqual(self.crew.recent()[0]["request"], text)
             self.crew.run()
@@ -636,7 +639,7 @@ class Crew(unittest.TestCase):
     def test_night_cli_and_morning(self):
         from tropo import cli
         self.night_clock("03:15")
-        with patch.object(cli, "root"):
+        with patch.object(cli, "root"), patch.object(cli, "os", Mock(wraps=os, geteuid=lambda: 0)):
             self.assertEqual(cli.main(["crew", "--night", "звук и монтаж"]), 0)
         self.assertIn("ждёт ночи", self.post.status())
         self.assertEqual(self.crew.recent()[0]["state"], "ждёт ночи")
