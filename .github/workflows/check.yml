@@ -1,6 +1,8 @@
 name: Проверки
 # Черновик не проверяем: минуты GitHub общие на весь месяц. Снял «черновик», проверка пошла.
+# В открытой репе минуты бесплатны: там проверяем ещё и каждую выкладку в main.
 on:
+  push: { branches: [main] }
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
@@ -14,7 +16,7 @@ permissions:
 jobs:
   check:
     name: Код и тесты
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'push' && !github.event.repository.private || github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

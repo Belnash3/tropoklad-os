@@ -104,6 +104,33 @@ class Flash(unittest.TestCase):
             flash.verify(*self.args)
         self.reject()
 
+    def test_no_signature(self):
+        self.args = (*self.args[:2], None, None, None)
+        self.write()
+        self.assertEqual(self.target.read_bytes(), self.data)
+        self.assertIn(flash.UNSIGNED, self.output.getvalue())
+
+    def test_no_signature_bad_sum(self):
+        self.args = (*self.args[:2], None, None, None)
+        self.sums.write_text("0" * 64 + "  a.iso\n")
+        self.reject()
+
+    def test_half_signature(self):
+        whole = self.args
+        for i in (2, 3, 4):
+            for empty in (None, ""):
+                self.args = (*whole[:i], empty, *whole[i + 1:])
+                self.reject()
+        self.args = (*whole[:2], "", "", "")  # просили подпись, а переменные пустые: это не «без подписи»
+        self.reject()
+
+    def test_empty_path(self):
+        for i in (0, 1):
+            args = [*self.args[:2], None, None, None]
+            args[i] = ""
+            with self.assertRaisesRegex(flash.FlashError, "путь к файлу"):
+                flash.verify(*args)
+
     def test_bad_image(self):
         flash.verify(*self.args)
         self.iso.write_bytes(b"broken")

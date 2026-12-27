@@ -8,6 +8,8 @@
     [string]$Device
 )
 $ErrorActionPreference = 'Stop'
+$Asked = @('Signature','AllowedSigners','Signer' | Where-Object { $PSBoundParameters.ContainsKey($_) }).Count
+$Unsigned = 'Подписи нет: сумма ловит битый файл, но не докажет, кто выпустил образ.'
 
 
 if ($Action -eq 'write' -and -not ('FlashDevice' -as [type])) {
@@ -118,10 +120,11 @@ function Get-UsbDisks {
 }
 
 function Assert-Arguments {
-    foreach ($pair in @(@('Image',$Image),@('Checksum',$Checksum),@('Signature',$Signature),
-                        @('AllowedSigners',$AllowedSigners),@('Signer',$Signer))) {
+    foreach ($pair in @(@('Image',$Image),@('Checksum',$Checksum))) {
         if ([string]::IsNullOrWhiteSpace($pair[1])) { throw "Нужен параметр $($pair[0])." }
     }
+    $given = @(@($Signature,$AllowedSigners,$Signer) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+    if (($Asked -or $given) -and $given -ne 3) { throw 'Для подписи нужны все три: Signature, AllowedSigners и Signer.' }
 }
 
 function Get-LocalFile([string]$Value) {
@@ -134,22 +137,24 @@ function Test-Image {
     Assert-Arguments
     $imagePath = Get-LocalFile $Image
     $sumPath = Get-LocalFile $Checksum
-    $sigPath = Get-LocalFile $Signature
-    $keyPath = Get-LocalFile $AllowedSigners
     $bytes = [IO.File]::ReadAllBytes($sumPath)
     $sumText = [Text.Encoding]::ASCII.GetString($bytes)
     $match = [regex]::Match($sumText, '\A([0-9a-fA-F]{64}) [ *][^\r\n]+\r?\n?\z')
     if (-not $match.Success) { throw 'Файл суммы имеет неверный формат.' }
-    # Их в системе бывает два: встроенный и поставленный отдельно.
-    $tool = (Get-Command ssh-keygen.exe -CommandType Application | Select-Object -First 1).Source
-    $start = [Diagnostics.ProcessStartInfo]::new($tool)
-    if ($Signer -notmatch '^[a-zA-Z0-9@._+-]+$') { throw 'Проверь имя подписанта.' }
-    $start.Arguments = '-Y verify -f "{0}" -I "{1}" -n file -s "{2}"' -f $keyPath,$Signer,$sigPath
-    $start.RedirectStandardInput = $true; $start.UseShellExecute = $false
-    $process = [Diagnostics.Process]::Start($start)
-    $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $process.StandardInput.Close(); $process.WaitForExit()
-    if ($process.ExitCode -ne 0) { throw 'Подпись не подтверждена доверенным ключом.' }
+    if ($Signer) {
+        $sigPath = Get-LocalFile $Signature
+        $keyPath = Get-LocalFile $AllowedSigners
+        # Их в системе бывает два: встроенный и поставленный отдельно.
+        $tool = (Get-Command ssh-keygen.exe -CommandType Application | Select-Object -First 1).Source
+        $start = [Diagnostics.ProcessStartInfo]::new($tool)
+        if ($Signer -notmatch '^[a-zA-Z0-9@._+-]+$') { throw 'Проверь имя подписанта.' }
+        $start.Arguments = '-Y verify -f "{0}" -I "{1}" -n file -s "{2}"' -f $keyPath,$Signer,$sigPath
+        $start.RedirectStandardInput = $true; $start.UseShellExecute = $false
+        $process = [Diagnostics.Process]::Start($start)
+        $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $process.StandardInput.Close(); $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw 'Подпись не подтверждена доверенным ключом.' }
+    }
     $stream = [IO.File]::Open($imagePath, 'Open', 'Read', 'Read')
     try {
         $hasher = [Security.Cryptography.SHA256]::Create()
@@ -182,6 +187,7 @@ function Assert-SameDisk($Before, $After) {
 function Write-Image {
     if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $Host.Name -ne 'ConsoleHost') { throw 'Подтверждение возможно только в терминале.' }
     $selected = Find-SelectedDisk
+    if (-not $Signer) { Write-Host $Unsigned }
     Write-Host "Диск $($selected.Name), $($selected.Size) байт, номер $($selected.Number). Всё сотрётся."
     if ((Read-Host 'Для записи набери название диска') -cne $selected.Name) {
         throw 'Название не совпало. Запись отменена.'
@@ -222,7 +228,7 @@ function Write-Image {
 try {
     switch ($Action) {
         'list' { Get-UsbDisks | Format-Table Number,Name,Size,Content -AutoSize }
-        'check' { $source = Test-Image; $source.Dispose(); Write-Host 'Подпись и SHA-256 совпали.' }
+        'check' { $source = Test-Image; $source.Dispose(); Write-Host $(if ($Signer) { 'Подпись и SHA-256 совпали.' } else { "SHA-256 совпал. $Unsigned" }) }
         'write' { Write-Image }
     }
 } catch { [Console]::Error.WriteLine("ОТКАЗ: $($_.Exception.Message)"); exit 1 }

@@ -15,6 +15,7 @@ from pathlib import Path
 
 BUSY = "Флешка открыта. Отключи её в проводнике, из компьютера не вынимай."
 UNVERIFIED = "Записано, перечитать с самой флешки не удалось."
+UNSIGNED = "Подписи нет: сумма ловит битый файл, но не докажет, кто выпустил образ."
 
 
 class FlashError(Exception):
@@ -29,12 +30,21 @@ def run(*args):
 
 
 @contextmanager
-def verified_image(image, checksum, signature, allowed_signers, signer):
-    paths = [Path(value) for value in (image, checksum, signature, allowed_signers)]
+def verified_image(image, checksum, signature=None, allowed_signers=None, signer=None):
+    proof = (signature, allowed_signers, signer)
+    if any(value is not None for value in proof) and not all(proof):
+        raise FlashError("Для подписи нужны все три: сама подпись, доверенный ключ и имя подписанта")
+    paths = [Path(value) for value in (image, checksum, *proof[:2]) if value is not None]
     for path in paths:
         if not path.is_file():
             raise FlashError(f"Укажи путь к файлу на компьютере: {path}")
-    expected = verify_signature(*paths[1:], signer)
+    signed = paths[1].read_bytes()
+    if signer:
+        verify_signature(signed, *paths[2:], signer)
+    match = re.fullmatch(rb"([a-fA-F0-9]{64}) [ *][^\r\n]+\r?\n?", signed)
+    if not match:
+        raise FlashError("Неверный формат файла суммы")
+    expected = match[1].decode("ascii").lower()
     with paths[0].open("rb") as source:
         digest = hashlib.sha256()
         while chunk := source.read(1024 * 1024):
@@ -45,22 +55,17 @@ def verified_image(image, checksum, signature, allowed_signers, signer):
         yield source, expected
 
 
-def verify(image, checksum, signature, allowed_signers, signer):
+def verify(image, checksum, signature=None, allowed_signers=None, signer=None):
     with verified_image(image, checksum, signature, allowed_signers, signer):
         return True
 
 
-def verify_signature(sum_path, sig_path, key_path, signer):
-    signed = sum_path.read_bytes()
+def verify_signature(signed, sig_path, key_path, signer):
     try:
         subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(key_path), "-I", signer,
                         "-n", "file", "-s", str(sig_path)], input=signed, check=True, capture_output=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         raise FlashError("Подпись не подтверждена доверенным ключом") from exc
-    match = re.fullmatch(rb"([a-fA-F0-9]{64}) [ *][^\r\n]+\r?\n?", signed)
-    if not match:
-        raise FlashError("Неверный формат файла суммы")
-    return match[1].decode("ascii").lower()
 
 
 def linux_disks():
@@ -161,6 +166,8 @@ def write_image(image, checksum, signature, allowed_signers, signer, device,
     if selected.get("mounted"):
         raise FlashError(BUSY)
     before = Path(device).stat()
+    if not signer:
+        print(UNSIGNED)
     print(f"Всё сотрётся! Диск: {selected['name']} ({selected['size']} байт), устройство {device}")
     if input_fn(f"Для записи набери название диска {selected['name']}: ") != selected["name"]:
         raise FlashError("Название не совпало, запись отменена")
@@ -245,10 +252,10 @@ def main(argv=None):
     for action in ("check", "write"):
         command = sub.add_parser(action)
         command.add_argument("--image", required=True, help="путь к файлу ISO")
-        command.add_argument("--checksum", required=True, help="подписанный файл SHA-256")
-        command.add_argument("--signature", required=True, help="подпись ssh-keygen")
-        command.add_argument("--allowed-signers", required=True, help="доверенный открытый ключ")
-        command.add_argument("--signer", required=True, help="имя подписанта")
+        command.add_argument("--checksum", required=True, help="файл суммы SHA-256")
+        command.add_argument("--signature", help="подпись ssh-keygen, если она есть в выпуске")
+        command.add_argument("--allowed-signers", help="доверенный открытый ключ")
+        command.add_argument("--signer", help="имя подписанта")
         if action == "write":
             command.add_argument("--device", required=True, help="устройство из команды list")
     args = parser.parse_args(argv)
@@ -261,7 +268,7 @@ def main(argv=None):
                 print(f"{disk['path']} | {disk['name']} | {disk['size']} байт | {disk['content']}")
         elif args.action == "check":
             verify(args.image, args.checksum, args.signature, args.allowed_signers, args.signer)
-            print("Подпись и SHA-256 совпали.")
+            print("Подпись и SHA-256 совпали." if args.signer else f"SHA-256 совпал. {UNSIGNED}")
         else:
             write_image(args.image, args.checksum, args.signature, args.allowed_signers,
                         args.signer, args.device)

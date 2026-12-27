@@ -4,10 +4,18 @@
 Сам не выбирай флешку и не подтверждай стирание от его имени. Человек сам
 выбирает диск и набирает его имя. Агент не отвечает за человека.
 
-Нужны образ ISO, подписанный файл `.sha256`, подпись
-`.sha256.sig`, доверенный файл открытых ключей и имя подписанта. Открытый ключ
-нужно получить по независимому доверенному каналу. Ключ рядом с ISO сам по себе
-доверия не создаёт. Не продолжай, если подпись не проверена.
+Нужны образ `.iso` и его сумма `.iso.sha256`. Бери оба файла только со страницы
+выпусков https://github.com/tropoklad/tropoklad-os/releases, не с зеркал и не по
+чужим ссылкам. Не продолжай, если сумма не сошлась.
+
+Программы проверки и записи лежат в папке `install` этого же репозитория. Скачай
+его целиком: `git clone https://github.com/tropoklad/tropoklad-os` или архив
+https://github.com/tropoklad/tropoklad-os/archive/refs/heads/main.zip. Все команды
+ниже запускай из его папки. Для Linux и macOS нужен Python 3.8
+или новее.
+
+Подписи у выпусков пока нет. Сумма ловит битый файл, но не докажет, кто выпустил
+образ. Скажи это человеку до записи.
 
 ## 1. Узнать компьютер и флешки
 
@@ -38,40 +46,39 @@ Get-PSDrive -PSProvider FileSystem; powershell -ExecutionPolicy Bypass -File .\i
 
 ## 2. Получить и проверить образ
 
-Скачай образ, сумму и подпись обычным средством системы в папку на диске.
-Если файлы уже там, используй их. Укажи в ISO, SUM, SIG и KEY пути к файлам
-образа, суммы, подписи и доверенных ключей. В SIGNER укажи имя подписанта.
+Скачай образ и сумму обычным средством системы в папку на диске. Если файлы уже
+там, используй их. Укажи в ISO и SUM пути к образу и сумме.
 
 Linux и macOS:
 
-    python3 install/flash.py check --image "$ISO" --checksum "$SUM" --signature "$SIG" --allowed-signers "$KEY" --signer "$SIGNER"
+    python3 install/flash.py check --image "$ISO" --checksum "$SUM"
 
 Windows PowerShell:
 
-    powershell -ExecutionPolicy Bypass -File .\install\flash.ps1 check -Image $ISO -Checksum $SUM -Signature $SIG -AllowedSigners $KEY -Signer $SIGNER
+    powershell -ExecutionPolicy Bypass -File .\install\flash.ps1 check -Image $ISO -Checksum $SUM
 
-Успех: подпись и SHA-256 совпали. При любой ошибке остановись, флешку не
-трогай. Не принимай новую подпись автоматически.
+Успех: SHA-256 совпал. При любой ошибке остановись, флешку не трогай.
 
 ## 3. Выбрать и записать флешку
 
 Ещё раз покажи список. Попроси человека самому выбрать съёмный USB диск и
-проверь образ. Потом запусти write с выбранным системным именем устройства.
-Команда повторно проверит устройство, покажет название и размер и запросит
+проверь образ. Потом подготовь команду write с выбранным системным именем
+устройства. Запускает её человек, не ты. Команда повторно проверит устройство, покажет название и размер и запросит
 ввод в настоящем терминале. Агент не передаёт подтверждение и не набирает
 название за человека. Не добавляй обходное подтверждение.
 
 Писать на флешку может только администратор. Человек сам открывает терминал
 (в Windows: PowerShell, «Запуск от имени администратора»), вставляет команду,
-которую ты подготовил, и набирает название диска.
+которую ты подготовил, и набирает название диска. В новом окне папка
+другая, а ISO и SUM пустые, поэтому подставь в команду полные пути.
 
 Linux и macOS:
 
-    sudo python3 install/flash.py write --image "$ISO" --checksum "$SUM" --signature "$SIG" --allowed-signers "$KEY" --signer "$SIGNER" --device /dev/ИМЯ
+    sudo python3 "/ПУТЬ/install/flash.py" write --image "/ПУТЬ/образ.iso" --checksum "/ПУТЬ/образ.iso.sha256" --device /dev/ИМЯ
 
 Windows PowerShell:
 
-    powershell -ExecutionPolicy Bypass -File .\install\flash.ps1 write -Image $ISO -Checksum $SUM -Signature $SIG -AllowedSigners $KEY -Signer $SIGNER -Device НОМЕР
+    powershell -ExecutionPolicy Bypass -File "C:\ПУТЬ\install\flash.ps1" write -Image "C:\ПУТЬ\образ.iso" -Checksum "C:\ПУТЬ\образ.iso.sha256" -Device НОМЕР
 
 В Windows подставь номер из столбца Number. В macOS программа отключит тома
 только после подтверждения и снова проверит флешку. Если флешка занята,
