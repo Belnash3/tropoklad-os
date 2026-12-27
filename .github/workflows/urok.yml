@@ -1,0 +1,44 @@
+# Первый компьютер учится у хозяина и пишет урок до 1 КБ. Второй получает только этот текст, сдаёт экзамен до и после и сам решает,
+# оставить ли урок. Запускают руками, ключей и интернета во время урока и экзамена нет. Что это значит и чего не значит: tests/urok/README.md
+name: Урок Тропо
+on: workflow_dispatch
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: tests/urok
+jobs:
+  teacher:
+    name: Первый компьютер
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - run: python3 -m unittest && python3 urok.py simulate
+      - run: bash fetch.sh
+      - run: bash offline.sh teach "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lessons
+          path: tests/urok/lessons/*.txt
+          if-no-files-found: error
+  pupil:
+    name: Второй компьютер
+    needs: teacher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: lessons
+          path: tests/urok/lessons
+      - run: bash fetch.sh
+      - run: bash offline.sh accept "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: answers
+          path: tests/urok/results/
+          if-no-files-found: error

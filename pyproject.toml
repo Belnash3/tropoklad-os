@@ -12,3 +12,4 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tools/*" = ["S311"]
+"tests/urok/*" = ["S311"]          # случайность тут для заданий, а не для ключей

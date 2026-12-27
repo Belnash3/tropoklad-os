@@ -1,0 +1,10 @@
+__pycache__/
+runtime/
+results/
+lessons/
+server.log
+summary.md
+kept.txt
+result.json
+rows.json
+bad.json
