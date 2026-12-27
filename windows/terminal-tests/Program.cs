@@ -8,6 +8,7 @@ using System.Text;
 using Tropo.Terminal;
 
 // Проверки логики без окна и без изменений в системе. Код выхода: сколько проверок не прошло.
+if (args.Length > 3 && args[0] == "--shlyuz") return GateTests.Live(args);
 string folder = Path.Combine(Path.GetTempPath(), "tropo-terminal-" + Guid.NewGuid().ToString("N"));
 string file = Path.Combine(folder, "journal.jsonl");
 int failed = 0, passed = 0;
@@ -238,11 +239,11 @@ Check("отмена: шаг из прошлого запуска показыв�
     if (question.Contains("прошлого")) throw new Exception(question);
     File.WriteAllText(file, File.ReadAllText(file).Replace(Last().At, $"{DateTime.Now.Year}-02-03 17:47"));
     New(a).Undo(text => { question = text; return false; }, _ => { });
-    Has("Шаг из прошлого запуска, от 03.02, 17:47.", question);
+    Has("\nШаг от 03.02, 17:47.", question);
     Has("станет off", question);
     File.WriteAllText(file, File.ReadAllText(file).Replace($"{DateTime.Now.Year}-02-03 17:47", "вчера"));
     New(a).Undo(text => { question = text; return false; }, _ => { });
-    Has("Шаг из прошлого запуска.", question);
+    Has("\nШаг не из этого окна.", question);
 });
 Check("отмена предупреждает, что интернет пропадёт", () =>
 {
@@ -498,6 +499,8 @@ Check("нейросеть: адрес только с шифрованием, к
     Same(false, File.Exists(saved) || brain.Ready);
 });
 
+Check("сбой ключа Windows не роняет окно", () => Same(true, Engine.Known(new System.Security.Cryptography.CryptographicException())));
+
 var sound = new FakeChange("sound");
 var desk = new FakeDesk();
 (Talk Talk, FakeScreen Screen, FakePc Pc, FakePrograms Programs, FakeChange Program, FakeChange Temp) Meet(params string[] answers)
@@ -744,6 +747,54 @@ Check("разговор: остановка рук не роняет прогр�
     Has("Остановился", m.Screen.All);
     Same(0, m.Screen.Asked);
     Same(false, File.Exists(file));
+});
+
+Check("два окна: замок только на время дела, а между делами отпущен", () =>
+{
+    string gate = Path.Combine(folder, "lock");
+    FakeChange program = new("program"), temp = new("temp", noUndo: "Вернуть нельзя.");
+    (Talk, FakeScreen) Window(params string[] answers)
+    {
+        var screen = new FakeScreen(answers);
+        var journal = new Journal(file);
+        var brain = new Brain(Path.Combine(folder, "brain.json"));
+        var engine = new Engine(journal, new[] { program, temp, sound }, Direct, () => { });
+        return (new Talk(screen, engine, new FakePc(), new FakePrograms(), program, temp, brain, new Hands(() => desk), () => { var alone = Kit.Alone(gate, 0); journal.Load(); return alone; }), screen);
+    }
+    var (one, first) = Window("да", "нет");
+    var (two, second) = Window("нет", "да");
+    // Первое окно поставило программу и ждёт новую фразу. Второе видит этот шаг и может его отменить.
+    one.Hear("поставь vlc");
+    Same("installed", program.Now);
+    two.Hear("отмени");
+    Has("Шаг от ", second.All);
+    one.Hear("отмени");
+    if (first.All.Contains("Шаг от ")) throw new Exception("свой шаг назвал чужим");
+    two.Hear("отмени");
+    Same("off", program.Now);
+    one.Hear("отмени");
+    Has("Отменять нечего", first.All);
+    // Замок занят: просьбу не делаем, говорим почему, а закрыться можно.
+    using (Kit.Alone(gate, 0))
+    {
+        int asked = first.Asked;
+        Same(true, one.Hear("поставь vlc"));
+        Has("занят в другом окне", first.All);
+        Same(asked, first.Asked);
+        Same("off", program.Now);
+        one.Recover();
+        Same(false, one.Hear("выход"));
+    }
+    using (Kit.Alone(gate, 0)) { }
+});
+
+MalyshTests.Run(Check, folder);
+GateTests.Run(Check, folder, (gate, answers) =>
+{
+    var screen = new FakeScreen(answers);
+    FakeChange program = new("Программа"), temp = new("Файлы"), sound = new("Звук");
+    var brain = new Brain(Path.Combine(folder, "brain.json"));
+    return (new Talk(screen, New(program, temp, sound), new FakePc(), new FakePrograms(), program, temp, brain, new Hands(() => new FakeDesk()), gate: gate), screen, brain);
 });
 
 if (Directory.Exists(folder)) Directory.Delete(folder, true);

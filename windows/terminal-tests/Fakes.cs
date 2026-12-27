@@ -81,6 +81,7 @@ sealed class FakePc : IPc
     public (IEnumerable<string> Lines, bool Whole) Space() => (new[] { "На диске C: свободно 1 ГБ" }, true);
     public (int Files, long Bytes) Temp() => Old;
     public void Open(Window window) => Opened.Add(window.Name);
+    public void Malysh() => Opened.Add("малыш");
 
     /// <summary>Что лежит на столе сейчас и что появится к следующему взгляду.</summary>
     public Queue<string[]> Icons = new();

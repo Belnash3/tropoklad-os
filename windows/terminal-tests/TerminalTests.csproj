@@ -17,6 +17,7 @@
     <Reference Include="UIAutomationTypes" />
     <Reference Include="WindowsBase" />
     <Compile Include="../terminal/*.cs" Exclude="../terminal/Program.cs" LinkBase="terminal" />
+    <Compile Include="../terminal/malysh/*.cs" LinkBase="malysh" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>

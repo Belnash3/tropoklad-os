@@ -18,7 +18,7 @@ public sealed class Entry
     /// <summary>Процесс, который делает шаг. После закрытия окна он может ещё работать.</summary>
     public int Pid;
     public string Process = "";
-    /// <summary>Прочитан из файла: шаг сделан не в этом запуске.</summary>
+    /// <summary>Прочитан из файла: шаг сделан в прошлый раз или в другом окне.</summary>
     public bool Old;
 }
 
@@ -32,12 +32,20 @@ public sealed class Journal
 
     readonly string _file;
     readonly List<Entry> _entries = new();
+    readonly HashSet<int> _mine = new();
 
     public Journal(string file)
     {
         _file = file;
-        if (!File.Exists(file)) return;
-        foreach (string line in File.ReadAllLines(file, Encoding.UTF8)) Take(line);
+        Load();
+    }
+
+    /// <summary>Перечитывает файл: пока мы ждали человека, шаг могла сделать другая копия Тропо.</summary>
+    public void Load()
+    {
+        _entries.Clear();
+        if (!File.Exists(_file)) return;
+        foreach (string line in File.ReadAllLines(_file, Encoding.UTF8)) Take(line);
     }
 
     public IReadOnlyList<Entry> Entries => _entries;
@@ -56,6 +64,7 @@ public sealed class Journal
             ["from"] = from, ["to"] = to, ["status"] = nameof(Status.Begun),
         });
         _entries.Add(entry);
+        _mine.Add(entry.Id);
         return entry;
     }
 
@@ -100,7 +109,7 @@ public sealed class Journal
         {
             _entries.Add(new Entry
             {
-                Id = id, Old = true, At = Text("at"), Change = Text("change"), Target = Text("target"), From = Text("from"), To = Text("to"),
+                Id = id, Old = !_mine.Contains(id), At = Text("at"), Change = Text("change"), Target = Text("target"), From = Text("from"), To = Text("to"),
             });
             return;
         }

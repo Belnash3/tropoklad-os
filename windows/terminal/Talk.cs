@@ -16,14 +16,21 @@ public interface IPc
     void Open(Window window);
     /// <summary>Ярлыки программ на столе и в «Пуске».</summary>
     ISet<string> Shortcuts();
+    /// <summary>Сажает малыша в угол стола.</summary>
+    void Malysh();
 }
 
-/// <summary>Разговор: фраза, проверка, вопрос, шаг.</summary>
+/// <summary>
+/// Разговор: фраза, проверка, вопрос, шаг. Замок держит, только пока занят делом: ждёт новую фразу, и работать может другое окно Тропо.
+/// </summary>
 public sealed class Talk
 {
     public const string Prompt = "> ";
-    public const string Hello = "Можно написать:\n  проверь компьютер\n  нет звука\n  нет интернета\n  мало места\n  поставь vlc\n  покажи, где включается звук\n  отмени\n"
+    public const string Hello = "Можно написать:\n  проверь компьютер\n  нет звука\n  нет интернета\n  мало места\n  поставь vlc\n  покажи, где включается звук\n  позови малыша\n  отмени\n"
         + "Сначала смотрю, потом спрашиваю. Без твоего «да» ничего не меняю. Закончить: «выход».";
+
+    /// <summary>Что малыш отправляет своей нейросети человека, кроме самих слов.</summary>
+    const string Told = "Разговор с малышом идёт туда же. Вместе со словами малыш отправляет заметки о тебе, прошлый разговор, последние дела, время и нагрузку компьютера.";
 
     readonly IScreen _screen;
     readonly Engine _engine;
@@ -32,8 +39,13 @@ public sealed class Talk
     readonly Change _program, _temp;
     readonly Brain _brain;
     readonly Hands _hands;
+    readonly Func<IDisposable>? _hold;
+    readonly Gate? _gate;
 
-    public Talk(IScreen screen, Engine engine, IPc pc, IPrograms programs, Change program, Change temp, Brain brain, Hands hands)
+    /// <summary>Что сказать, когда не понял ни сам, ни нейросеть.</summary>
+    public string Lost = "Не понял. " + Hello;
+
+    public Talk(IScreen screen, Engine engine, IPc pc, IPrograms programs, Change program, Change temp, Brain brain, Hands hands, Func<IDisposable>? hold = null, Gate? gate = null)
     {
         _screen = screen;
         _engine = engine;
@@ -43,6 +55,8 @@ public sealed class Talk
         _temp = temp;
         _brain = brain;
         _hands = hands;
+        _hold = hold;
+        _gate = gate;
     }
 
     public void Run()
@@ -61,23 +75,62 @@ public sealed class Talk
     /// <summary>Разбирает одну фразу. Ложь: пора закрываться.</summary>
     public bool Hear(string line)
     {
+        Wish wish = Words.Read(line);
+        // Закрыться можно и тогда, когда замок у другого окна.
+        return wish.Intent != Intent.Exit && (wish.Intent == Intent.Empty || Safely(() => Do(Guess(line, wish))));
+    }
+
+    Wish Guess(string line, Wish wish)
+    {
+        if (wish.Intent == Intent.Unknown && _brain.Ready)
+        {
+            _screen.Say($"Сам не понял, спрашиваю нейросеть ({_brain.Host}).", Tone.Dim);
+            _screen.Busy("Жду ответа, бывает и минуту");
+            wish = _brain.Choose(line);
+        }
+        else if (wish.Intent == Intent.Unknown && _gate is { Open: true } && Allowed(Gate.Question)) wish = Ask(line);
+        return wish;
+    }
+
+    /// <summary>Разрешение спрашиваем один раз. Отказали: больше не пристаём, включить можно словом «ключ».</summary>
+    bool Allowed(string question)
+    {
+        if (_gate!.Agreed is { } known) return known;
+        bool yes = _screen.Agree(question);
+        _gate.Allow(yes);
+        if (!yes) _screen.Say("Хорошо, обойдусь без неё и больше не спрошу. Передумаешь: напиши «ключ».", Tone.Dim);
+        return yes;
+    }
+
+    Wish Ask(string line)
+    {
+        _screen.Busy("Думаю");
+        try { return _gate!.Choose(line); }
+        catch (TropoException e)
+        {
+            _screen.Say(e.Message, Tone.Warn);
+            return new(Intent.Unknown);
+        }
+    }
+
+    /// <summary>Делает уже понятую просьбу: малыш разбирает фразы сам.</summary>
+    public bool Act(Wish wish) => Safely(() => Do(wish));
+
+    bool Safely(Func<bool> work)
+    {
+        IDisposable? alone = null;
         try
         {
-            Wish wish = Words.Read(line);
-            if (wish.Intent == Intent.Unknown && _brain.Ready)
-            {
-                _screen.Say($"Сам не понял, спрашиваю нейросеть ({_brain.Host}).", Tone.Dim);
-                _screen.Busy("Жду ответа, бывает и минуту");
-                wish = _brain.Choose(line);
-            }
-            return Do(wish);
+            alone = _hold?.Invoke();
+            return work();
         }
         catch (Exception e) when (Engine.Known(e))
         {
             _screen.Say(e is TropoException ? e.Message : $"Не вышло. Windows ответила: {e.Message.Trim()}", Tone.Warn);
-            Recover();
+            if (alone != null || _hold == null) Settle();
             return true;
         }
+        finally { alone?.Dispose(); }
     }
 
     bool Do(Wish wish)
@@ -95,17 +148,28 @@ public sealed class Talk
             case Intent.Clean: Clean(); break;
             case Intent.Install: Install(wish.Name); break;
             case Intent.Show: Show(_hands.Sound); break;
+            case Intent.Malysh:
+                _pc.Malysh();
+                _screen.Say("Малыш сидит справа внизу. Пиши ему в поле под рисунком. Терминал можно закрыть, а можно оставить.");
+                break;
+            case Intent.About:
+                _screen.Say("Я Тропо. " + (_brain.Ready ? $"Когда сам не понял фразу, спрашиваю нейросеть, которую подключил ты: {_brain.Host}. " + Told
+                    : _gate?.Agreed == true ? "Когда сам не понял фразу, она идёт через наш сервер к сторонней нейросети. Какой, не говорю." : "Обычные фразы понимаю сам, нейросеть сейчас не спрашиваю."));
+                break;
             case Intent.Undo: Tell(_engine.Undo(_screen.Agree, text => _screen.Say(text))); break;
             case Intent.History: History(); break;
             case Intent.Key: Connect(); break;
             case Intent.ForgetKey:
-                _brain.Forget();
-                _screen.Say("Ключ удалён с этого компьютера. Обычные фразы работают и без него.");
+                // Выключаем обе: иначе после своей нейросети фразы молча пошли бы на наш сервер.
+                bool own = _brain.Ready;
+                try { _gate?.Allow(false); }
+                finally { _brain.Forget(); }
+                _screen.Say((own ? "Выключил обе нейросети: твой ключ удалён с этого компьютера, а через наш сервер больше не спрашиваю." : "Хорошо, нейросеть больше не спрашиваю.") + " Обычные фразы работают и так. Вернуть: «ключ».");
                 break;
             case Intent.Remove: _screen.Say($"Удаляю только то, что поставил сам: напиши «отмени». Остальное удаляется в самой Windows: «{Text.Settings}», раздел «Приложения»."); break;
             default:
-                _screen.Say("Не понял. " + Hello);
-                if (!_brain.Ready) _screen.Say("Если есть ключ нейросети, напиши «ключ»: буду понимать и сложные фразы.", Tone.Dim);
+                _screen.Say(Lost);
+                if (!_brain.Ready && _gate?.Agreed != true) _screen.Say("Подключить нейросеть, чтобы понимал и сложные фразы: «ключ».", Tone.Dim);
                 break;
         }
         return true;
@@ -117,7 +181,18 @@ public sealed class Talk
         _screen.Say(scene());
     }
 
-    void Recover()
+    /// <summary>Прошлый раз закрыли посреди шага: говорит, что вышло на самом деле.</summary>
+    public void Recover()
+    {
+        try
+        {
+            using IDisposable? alone = _hold?.Invoke();
+            Settle();
+        }
+        catch (TropoException) { }   // занято другое окно: оно и расскажет
+    }
+
+    void Settle()
     {
         foreach (string text in _engine.Recover(_screen.Busy)) _screen.Say(text, Tone.Warn);
     }
@@ -244,13 +319,24 @@ public sealed class Talk
 
     void Connect()
     {
-        _screen.Say("Нейросеть нужна, только если я сам не понял фразу. Она выбирает одно действие из моего списка, своих команд не запускает. Нужен твой ключ от сервиса с адресом вида https://…/v1.");
+        if (_gate is { Agreed: not true })
+        {
+            if (_screen.Agree("Подключить нейросеть без ключа? Фразы, которых я не понял, пойдут через наш сервер к сторонней нейросети."))
+            {
+                _gate.Allow(true);
+                _screen.Say("Готово. Теперь понимаю и сложные фразы. Выключить: «забудь ключ».", Tone.Good);
+                return;
+            }
+            _gate.Allow(false);
+            _screen.Say("Хорошо. Тогда можно подключить свою.");
+        }
+        _screen.Say("Нейросеть нужна, когда я сам не понял фразу, а малышу ещё и чтобы разговаривать и работать мышью. Она выбирает действие из моего списка, своих команд не запускает. Нужен твой ключ от сервиса с адресом вида https://…/v1. Стоит своя Ollama: адрес http://127.0.0.1:11434/v1, а ключ оставь пустым.");
         string address = _screen.Line("Адрес сервиса или Enter, чтобы выйти: ") ?? "";
         if (address == "") return;
         string model = _screen.Line("Имя модели: ") ?? "", key = _screen.Secret("Ключ (вместо букв будут звёздочки): ");
         var trial = new Brain("");
         trial.Use(address, model, key);
-        if (!_screen.Agree($"Фразы, которых я не понял, увидит сервис {trial.Host}. Ключ сохраню на этом компьютере в зашифрованном виде. Подключить?"))
+        if (!_screen.Agree($"Фразы, которых я не понял, увидит сервис {trial.Host}. {Told} Экран увидит, только когда разрешишь работу мышью, и разрешение спрошу каждый раз. Ключ сохраню на этом компьютере в зашифрованном виде. Подключить?"))
         {
             _screen.Say("Хорошо, не подключаю.");
             return;
@@ -263,6 +349,7 @@ public sealed class Talk
         }
         _brain.Use(address, model, key);
         _brain.Save();
+        _gate?.Allow(false);   // файл с ключом на миг занят или испорчен: молча на наш сервер не идём
         _screen.Say("Готово, нейросеть подключена. Убрать её: «забудь ключ».", Tone.Good);
     }
 }

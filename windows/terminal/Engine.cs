@@ -96,7 +96,7 @@ public sealed class Engine
             string question = $"Вернуть как было: {change.Say(entry.Target, entry.From)}?";
             if (now != entry.To) question += $"\nСейчас не так, как я оставил: {change.Say(entry.Target, now)}.";
             // Старый шаг человек мог забыть: говорим, когда он был.
-            if (entry.Old) question += $"\nШаг из прошлого запуска{When(entry.At)}.";
+            if (entry.Old) question += $"\n{When(entry.At)}.";
             string note = change.UndoNote(entry.From);
             if (note != "") question += "\n" + note;
             if (change.Admin) question += "\n" + AdminNote;
@@ -160,7 +160,7 @@ public sealed class Engine
     const string AdminNote = "Windows спросит разрешение администратора. Издатель там неизвестен: у файла пока нет подписи.";
 
     static string When(string at) => DateTime.TryParseExact(at, Journal.Time, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime time)
-        ? time.ToString(time.Year == DateTime.Now.Year ? ", от dd.MM, HH:mm" : ", от dd.MM.yyyy, HH:mm", CultureInfo.InvariantCulture) : "";
+        ? "Шаг от " + time.ToString(time.Year == DateTime.Now.Year ? "dd.MM, HH:mm" : "dd.MM.yyyy, HH:mm", CultureInfo.InvariantCulture) : "Шаг не из этого окна";
 
     static string Question(Plan plan)
     {
@@ -242,5 +242,5 @@ public sealed class Engine
     /// <summary>Сбой самой Windows, а не ошибка в программе.</summary>
     public static bool Known(Exception e) => e is TropoException or Win32Exception or ExternalException or IOException
         or UnauthorizedAccessException or InvalidOperationException or System.Management.ManagementException
-        or System.ServiceProcess.TimeoutException or System.Security.SecurityException;
+        or System.ServiceProcess.TimeoutException or System.Security.SecurityException or System.Security.Cryptography.CryptographicException;
 }

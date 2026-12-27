@@ -66,6 +66,9 @@ class Voice(unittest.TestCase):
         self.assertEqual(got, f"{len(sound) + 44} RIFF WAVEfmt")
         self.assertRegex((self.box / "mic").read_text(), r"--raw --rate 16000 --channels 1 .* -\n")
 
+    def test_names_are_corrected(self):
+        self.assertEqual(self.say(tone(1, 3000), " Поставь фаерфокс. "), "Поставь Firefox.")
+
     def test_nothing_to_recognise(self):
         for sound, said in ((b"", "микрофон"), (tone(0.2, 3000), "Держи клавишу"), (tone(1, 0), "Ничего не слышно"),
                             (tone(1, 20, shift=4000), "Ничего не слышно")):

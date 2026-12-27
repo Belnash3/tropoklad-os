@@ -15,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import names
 from .base import TropoError, sh
 
 MODEL = Path("/usr/share/tropo-voice/model.bin")        # отдельный пакет: без него службы нет вовсе
@@ -144,7 +145,7 @@ class Ear:
                 self._mind.kill()
                 self._mind.wait()
         if text := clean(said.decode(errors="replace")):
-            return text
+            return names.fix(text)
         raise Deaf("Не разобрал. Скажи ещё раз, чуть громче.")
 
 

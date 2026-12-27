@@ -36,7 +36,7 @@ public class Spot
 }
 
 /// <summary>Единственный вход к нажатию. Запрещено всё, что не разрешено прямо. Близнец permit() из src/tropo/hands.py.</summary>
-public static class Permit
+public static partial class Permit
 {
     /// <summary>Нажимаем только в настройках самой Windows. Путь полный: чужая программа с тем же именем не подойдёт.</summary>
     public static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "ImmersiveControlPanel", "SystemSettings.exe");

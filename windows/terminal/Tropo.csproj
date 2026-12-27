@@ -9,7 +9,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyName>Tropo</AssemblyName>
     <RootNamespace>Tropo.Terminal</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <AssemblyTitle>Тропо</AssemblyTitle>
     <Product>Тропо</Product>
     <Company>Тропоклад</Company>
@@ -18,6 +18,10 @@
     <DebugType>embedded</DebugType>
     <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Рисунки малыша одни на Linux и Windows. -->
+    <EmbeddedResource Include="../../src/desktop/pet/*.png" LogicalName="pet.%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Drawing" />
     <Reference Include="System.Management" />

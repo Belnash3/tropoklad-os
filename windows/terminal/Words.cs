@@ -7,7 +7,7 @@ namespace Tropo.Terminal;
 
 public enum Intent
 {
-    Unknown, Empty, Check, Sound, Net, Space, Clean, Install, Undo, History, Help, Key, ForgetKey, Remove, Leave, Show, Exit
+    Unknown, Empty, Check, Sound, Net, Space, Clean, Install, Undo, History, Help, Key, ForgetKey, Remove, Leave, Show, Malysh, About, Exit
 }
 
 public readonly struct Wish
@@ -39,6 +39,8 @@ public static class Words
         (Intent.Help, new(@"^(помощь|помоги|справка|привет|help|\?|что (ты )?умеешь.*|что (можно|делать|писать).*)$", Plain)),
         (Intent.History, new(@"^(история|журнал|что (ты )?(менял|делал|сделал|поменял).*)$", Plain)),
         (Intent.Key, new(@"^(ключ|нейросеть|(подключи|добавь|настрой|смени) (ключ|нейросеть).*)$", Plain)),
+        (Intent.About, new(@"^(а )?((ты кто|кто ты)( так\w*)?|(какая|что за) (ты |у тебя )?(модель|нейросеть)( у тебя)?|куда уходят (мои )?(слова|вопросы|фразы))$", Plain)),
+        (Intent.Malysh, new(@"^((позови|покажи|открой|верни|где|посади|запусти) )?малыш\w*$", Plain)),
         // «Покажи, где включается звук» это про место в Windows, а «где звук?» и «покажи, почему нет звука» про поломку.
         (Intent.Show, new(@"^(?!.*\b(нет|не|почему|пропал\w*|сломал\w*)\b)(?=.*\b(покаж\w*|где\b.*(включ|настр|регулир|меня|прибав|убав|наход|наж)))(?=.*\b(звук|громкост|динамик))", Plain)),
         (Intent.Sound, new(@"\b(звук\w*|динамик\w*|колонк\w*|наушник\w*|громкост\w*|не слышно|ничего не слышу|sound|audio)\b", Plain)),

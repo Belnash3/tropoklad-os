@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Tropo.Terminal.Malysh;
+
+namespace Tropo.Terminal;
+
+public enum Ruling { Go, Ask, No }
+
+/// <summary>Что решил запрет: можно, спросить человека или нельзя.</summary>
+public readonly struct Verdict
+{
+    public static readonly Verdict Go = new(Ruling.Go, "");
+    public static Verdict Ask(string why) => new(Ruling.Ask, why);
+    public static Verdict No(string why) => new(Ruling.No, why);
+
+    Verdict(Ruling ruling, string why)
+    {
+        Ruling = ruling;
+        Why = why;
+    }
+
+    public Ruling Ruling { get; }
+    public string Why { get; }
+}
+
+/// <summary>
+/// Запреты для агента, который работает настоящей мышью. Решает код, что бы ни написала нейросеть и что бы ни было на экране.
+/// Пароли, оплата, отправка, удаление, установка, вход и согласия всегда за человеком.
+/// </summary>
+public static partial class Permit
+{
+    // Там одна строка или одна кнопка меняет всю систему, открывает чужой компьютер или чужие пароли.
+    static readonly HashSet<string> Closed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "wsl", "mintty", "putty", "python", "wscript", "mshta",
+        "regedit", "mmc", "taskmgr", "msconfig", "consent", "credentialuibroker", "logonui", "sechealthui", "securityhealthhost", "msiexec",
+        "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost", "tropo",
+        "keepass", "keepassxc", "bitwarden", "1password", "lastpass", "dashlane", "enpass", "roboform", "nordpass",
+        "anydesk", "teamviewer", "rustdesk", "mstsc", "ledger live", "exodus", "electrum", "trezor suite", "metamask",
+    };
+
+    static readonly HashSet<string> Messengers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "telegram", "ayugram", "whatsapp", "whatsapp.root", "discord", "slack", "viber", "signal", "skype", "teams", "ms-teams", "outlook", "olk", "hxoutlook", "thunderbird", "vk", "max", "element", "wechat",
+    };
+
+    static readonly Regex Agent = new(@"установ|install|запустить|\brun\b|выполнить|open file|открыть файл|подтверд|confirm|оформ|вывести|withdraw|заброни|book now|"
+        + @"замен|перезапис|overwrite|\breplace\b|"
+        + @"прини[мн]|довер|\btrust\b|продолжить как|continue as|проголос|\bvote\b|"
+        + @"выйти из|log ?out|sign ?out|отписат|unfollow|unsubscribe|заблокир|\bblock\b|очистить|\bclear\b|перезагруз|выключить компьютер|restart|shut ?down", Any);
+
+    /// <summary>Поле, где Enter отправляет написанное людям.</summary>
+    static readonly Regex Compose = new(@"сообщени|message|комментар|comment|ответ|reply|отзыв|review|\bпост\b|что у вас нового|what.s (happening|on your mind)|\bчат|\bchat|prompt|письм|кому|тема", Any);
+
+    /// <summary>Поиск: Enter в нём ищет, а не отправляет.</summary>
+    static readonly Regex Seek = new(@"поиск|\bискать\b|\bнайти\b|\bsearch\b|\bfind\b", Any);
+
+    static readonly Regex Scheme = new(@"^\s*(javascript|data|file|vbscript|shell|ms-[\w-]+|chrome|edge|about|view-source)\s*:|^\s*\\\\", Any);
+
+    public static readonly HashSet<string> Pressable = new()
+    {
+        "Button", "SplitButton", "CheckBox", "RadioButton", "MenuItem", "TabItem", "ListItem", "ComboBox", "Hyperlink", "TreeItem", "DataItem", "HeaderItem", "Slider", "Spinner", "Edit", "Document",
+    };
+
+    public static readonly HashSet<string> Writable = new() { "Edit", "Document", "ComboBox", "Spinner" };
+
+    static string Program(string exe) => Path.GetFileNameWithoutExtension(exe);
+    static bool Is(string exe, string name) => Program(exe).Equals(name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Можно ли агенту вообще смотреть в эту программу. Пусто: можно.</summary>
+    public static string Enter(string exe, bool elevated)
+    {
+        if (exe == "") return "Windows не говорит, что это за программа. Туда не лезу.";
+        if (Closed.Contains(Program(exe))) return $"В программе «{Program(exe)}» работаешь только ты.";
+        return elevated ? $"«{Program(exe)}» запущена с правами администратора, туда меня не пускает сама Windows." : "";
+    }
+
+    /// <summary>Поле ввода, которое называется паролем или ключом. Считаем его паролем, даже если буквы в нём видны.</summary>
+    public static bool Private(string kind, string name) => kind is "Edit" or "ComboBox" && Secret.IsMatch(name);
+
+    static string Page(View view) => view.Things.Any(t => t.Password) ? "Здесь спрашивают пароль или ключ. Введи его сам и позови меня снова." : "";
+
+    /// <summary>Согласие в чужом окне: что за вопрос, видно только из самого окна.</summary>
+    static readonly Regex Nod = new(@"^\s*(да|да, .*|yes|ok|ок|продолжить|continue)\s*$", Any);
+    static readonly Regex Saving = new(@"имя файла|file name|название файла", Any);
+    static readonly Regex Runs = new(@"\.(exe|com|scr|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|hta|msi|reg|lnk|url|cpl|dll|jar|py|scf|application|appref-ms)\W*$", Any);
+
+    static Verdict Consent(View view, string name)
+    {
+        string said = view.Things.Count > 40 ? "" : string.Join(" ", view.Things.Where(t => t.Kind == "Text").Select(t => t.Name)).Trim();
+        return Verdict.Ask(said == "" ? $"Программа о чём-то спрашивает. Нажать «{Short(name)}»?" : $"Программа спрашивает: «{(said.Length > 200 ? said.Substring(0, 200) + "…" : said)}» Нажать «{Short(name)}»?");
+    }
+
+    static readonly Regex Shell = new(@"терминал|terminal|консол|console|командная строка|command line|powershell", Any);
+    static readonly Regex Bar = new(@"адресная строка|адрес и поиск|address (and search )?bar|search or enter|поиск или ввод|введите запрос или|введите поисковый запрос", Any);
+
+    /// <summary>
+    /// Открыть сайт. Пока нейросеть не видела чужого текста, верим ей. Увидела: адрес могла подсказать страница, поэтому спрашиваем человека.
+    /// </summary>
+    public static Verdict Site(string task, string address, bool seen)
+    {
+        if (address == "") return Verdict.No("Такой адрес не открываю.");
+        string host = new Uri(address).Host, bare = host.StartsWith("www.", StringComparison.Ordinal) ? host.Substring(4) : host;
+        // Целым именем: «a.ru» внутри «ya.ru» это другой сайт.
+        return !seen || Regex.IsMatch(task, @"(?<![\w.-])(?:www\.)?" + Regex.Escape(bare) + @"(?![\w-]|\.\w)", Any) ? Verdict.Go : Verdict.Ask($"Открыть сайт {Short(address)}?");
+    }
+
+    /// <summary>Адрес, который печатают в адресную строку. Обычный поиск или другое поле: пусто.</summary>
+    public static string Typed(Thing? focus, string text)
+    {
+        if (focus == null || !Bar.IsMatch(focus.Name)) return "";
+        text = text.Trim();
+        string host = Regex.Replace(text, @"^https?://", "", Any).Split('/', '?', '#', ':')[0].ToLowerInvariant();
+        // «192.168.0.1», «localhost:3000» и «router/» браузер тоже откроет как адрес.
+        bool home = Regex.IsMatch(text, @"^(\d{1,3}(\.\d{1,3}){3}|localhost|\[[0-9a-f:]+\])([:/?#].*)?$|^[\w.-]+(:\d+|/)\S*$", Any);
+        return text.Contains("://") || home || Phrases.IsSite(host) ? text : "";
+    }
+
+    /// <summary>Нажать на то, что программа сама назвала.</summary>
+    public static Verdict Click(View view, Thing thing, Rectangle screen, bool twice = false)
+    {
+        if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        if (thing.Program.Equals(Settings, StringComparison.OrdinalIgnoreCase))
+        {
+            // Переключатели в настройках Windows меняют её сразу и без «отмени»: там правило старое, только разделы.
+            try { Press(thing, view.Things, screen); }
+            catch (StopException e) { return Verdict.No(e.Message); }
+            return Verdict.Go;
+        }
+        // Щелчок в поле сам ничего не делает, а подсказка в нём бывает «Отправить сообщение…».
+        bool reset = Calculator(view) && Reset.IsMatch(thing.Name.Trim());
+        if (!reset && (Secret.IsMatch(thing.Name) || !(thing.Kind is "Edit" or "Document") && (Human.IsMatch(thing.Name) || Agent.IsMatch(thing.Name))))
+            // Длинная надпись это чаще заголовок: «Как удалить лишнее с диска». Решит человек.
+            return thing.Name.Split(' ').Length > 5 && !Secret.IsMatch(thing.Name) ? Verdict.Ask($"Нажать «{Short(thing.Name)}»?") : Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
+        if (Nod.IsMatch(thing.Name)) return Consent(view, thing.Name);
+        if (thing.Box.Width <= 0 || thing.Box.Height <= 0 || !screen.IntersectsWith(thing.Box)) return Verdict.No($"«{Short(thing.Name)}» не видно на экране.");
+        // Двойной щелчок в Проводнике запускает что угодно, а расширение файла там часто спрятано.
+        if (twice && Is(view.Exe, "explorer")) return Verdict.Ask($"Открыть «{Short(thing.Name)}»?");
+        if (string.IsNullOrWhiteSpace(thing.Name) && !Writable.Contains(thing.Kind)) return Verdict.Ask("");
+        return Verdict.Go;
+    }
+
+    /// <summary>
+    /// Нажать по снимку. Под точкой названная кнопка: правило обычное. Программа о месте молчит: вслепую не жмём, спрашиваем человека.
+    /// </summary>
+    public static Verdict Point(View view, Thing? under, string what, Rectangle screen, bool twice = false)
+    {
+        if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        if (Human.IsMatch(what) || Secret.IsMatch(what) || Agent.IsMatch(what)) return Verdict.No($"«{Short(what)}» нажимаешь только ты.");
+        if (under != null && Pressable.Contains(under.Kind) && under.Name.Trim() != "") return Click(view, under, screen, twice);
+        if (under != null && (Human.IsMatch(under.Name) || Agent.IsMatch(under.Name))) return Verdict.No($"«{Short(under.Name)}» нажимаешь только ты.");
+        if (view.Exe.Equals(Settings, StringComparison.OrdinalIgnoreCase)) return Verdict.No($"В окне «{Text.Settings}» нажимаю только разделы.");
+        return Verdict.Ask(what == "" ? "Нажать сюда? Программа не говорит, что здесь." : $"Нажать сюда? Мне кажется, это «{Short(what)}», а сама программа не говорит, что здесь.");
+    }
+
+    public static bool Calculator(View view) => Is(view.Exe, "calculatorapp") || Is(view.Exe, "calculator");
+    /// <summary>В калькуляторе это сброс примера, а не удаление. Память и журнал там чистит только человек.</summary>
+    static readonly Regex Reset = new("^(?:очистить(?: запись)?|clear(?: entry)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Sum = new(@"^[\d .,+*/%()=-]{1,200}$", RegexOptions.CultureInvariant);
+
+    public static Verdict Type(View view, Thing? focus, string text)
+    {
+        if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        // Поля у калькулятора нет, он слушает клавиши весь. Пример из цифр и знаков там ничего испортить не может.
+        if (Calculator(view)) return Sum.IsMatch(text) ? Verdict.Go : Verdict.No("В калькулятор печатаю только пример: цифры и знаки, например 12*34=");
+        if (focus == null || !Writable.Contains(focus.Kind)) return Verdict.No("Курсор не стоит в поле для текста. Сначала нажми в поле.");
+        if (focus.Password || Secret.IsMatch(focus.Name)) return Verdict.No("Здесь спрашивают пароль или ключ. Введи его сам.");
+        if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды пишешь только ты.");
+        if (Is(view.Exe, "explorer")) return Verdict.No("В Проводнике и на рабочем столе не печатаю: там строка запускает программы.");
+        if (text == "" || text.Length > 3000 || text.Any(c => char.IsControl(c) && c != '\n')) return Verdict.No("Такое не печатаю: до 3000 обычных знаков.");
+        if (Scheme.IsMatch(text)) return Verdict.No("Такой адрес не печатаю.");
+        if (Saving.IsMatch(focus.Name))
+        {
+            if (Runs.IsMatch(text)) return Verdict.No("Программы и скрипты не сохраняю.");
+            if (text.IndexOfAny(new[] { '\\', '/', '%', ':' }) >= 0) return Verdict.Ask($"Работать с файлом {Short(text)}?");
+        }
+        if (!text.Contains("\n")) return Verdict.Go;
+        // В одной строке Enter уводит дальше: остаток и второй Enter попали бы уже в другое поле.
+        if (!focus.Lines && text.IndexOf('\n') != text.Length - 1 && (Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name))) return Verdict.No("Здесь одна строка: Enter можно только один и в самом конце.");
+        return Key(view, focus, "enter", false);
+    }
+
+    public static Verdict Key(View view, Thing? focus, string key, bool copied)
+    {
+        if (!Grip.Keys.ContainsKey(key)) return Verdict.No("Такую клавишу не нажимаю. Можно: " + string.Join(", ", Grip.Keys.Keys) + ".");
+        bool text = focus != null && Writable.Contains(focus.Kind);
+        if (key == "ctrl+v" && !copied) return Verdict.No("В буфере лежит то, что копировал человек. Вставляю только своё: сначала ctrl+c.");
+        if (key == "delete" && !text) return Verdict.No("Вне текста удаляешь только ты.");
+        if (key is "ctrl+z" or "ctrl+y" && Is(view.Exe, "explorer")) return Verdict.No("В Проводнике это отменило бы то, что делал с файлами человек.");
+        if (key is not ("enter" or "space")) return Verdict.Go;
+        if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        if (key == "space" && text) return Verdict.Go;
+        if (view.Exe.Equals(Settings, StringComparison.OrdinalIgnoreCase)) return Verdict.No($"В окне «{Text.Settings}» клавишами не нажимаю.");
+        if (Is(view.Exe, "explorer")) return Verdict.No("В Проводнике Enter открывает что угодно. Нажми двойным щелчком, я спрошу человека.");
+        if (Messengers.Contains(Program(view.Exe))) return Verdict.No("Здесь Enter отправляет людям. Это только ты.");
+        if (focus == null || focus.Name.Trim() == "") return Verdict.Ask($"Нажать {(key == "enter" ? "Enter" : "пробел")}? Программа не говорит, что от этого будет.");
+        if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды запускаешь только ты.");
+        if (text) return Compose.IsMatch(focus.Name) ? Verdict.No($"В поле «{Short(focus.Name)}» Enter отправляет написанное. Это только ты.")
+            : focus.Lines || Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name) ? Verdict.Go
+            : Verdict.Ask($"Нажать Enter в поле «{Short(focus.Name)}»? Форма или сайт может сразу отправить написанное.");
+        if (Nod.IsMatch(focus.Name)) return Consent(view, focus.Name);
+        return Human.IsMatch(focus.Name) || Secret.IsMatch(focus.Name) || Agent.IsMatch(focus.Name) ? Verdict.No($"«{Short(focus.Name)}» нажимаешь только ты.") : Verdict.Go;
+    }
+
+    static string Short(string text) => text.Length > 60 ? text.Substring(0, 60) + "…" : text;
+}

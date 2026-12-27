@@ -41,6 +41,10 @@ sealed class Layer : NativeWindow, IDisposable
     public void Move(Point at) => SetWindowPos(Handle, new IntPtr(-1), at.X, at.Y, 0, 0, 0x1 | 0x10 | 0x40);
 
     public void Hide() => ShowWindow(Handle, 0);
+
+    /// <summary>Прячет окно Тропо от снимков экрана и показывает обратно.</summary>
+    public static void Secret(IntPtr window, bool on) => SetWindowDisplayAffinity(window, on ? 0x11 : 0);
+
     public void Dispose() => DestroyHandle();
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -67,6 +71,8 @@ sealed class Layer : NativeWindow, IDisposable
     static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
     [DllImport("user32.dll")]
     static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowDisplayAffinity(IntPtr window, int how);
 }
 
 /// <summary>Зелёный курсор Тропо, подпись рядом с ним и рамка вокруг нужного места.</summary>
@@ -89,6 +95,11 @@ sealed class Pointer : IDisposable
     public void Say(string text)
     {
         _text = text;
+        if (text == "")
+        {
+            _label.Hide();
+            return;
+        }
         Label();
         PutLabel(null);
     }
@@ -105,6 +116,15 @@ sealed class Pointer : IDisposable
         }
         _arrow.Move(Tip());
         if (_text != "") PutLabel(null);
+    }
+
+    /// <summary>Убирает рамку.</summary>
+    public void Clear() => _frame.Hide();
+
+    /// <summary>На время снимка: для человека всё остаётся на месте, а в снимок не попадает.</summary>
+    public void Secret(bool on)
+    {
+        foreach (Layer layer in new[] { _frame, _label, _arrow }) Layer.Secret(layer.Handle, on);
     }
 
     /// <summary>Нажатие: кольцо вокруг острия. Доля от 0 до 1, ноль убирает кольцо.</summary>

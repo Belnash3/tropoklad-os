@@ -1,12 +1,50 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 namespace Tropo.Terminal;
+
+/// <summary>Просьба нейросети позвать инструмент. Выполнять её или нет, решает код.</summary>
+public sealed class Call
+{
+    public Call(string name, IDictionary<string, object>? args = null, string id = "")
+    {
+        Name = name;
+        Args = args ?? new Dictionary<string, object>();
+        Id = id;
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public IDictionary<string, object> Args { get; }
+
+    public string Text(string key) => Args.TryGetValue(key, out object value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture)!.Trim() : "";
+    public int? Number(string key) => double.TryParse(Text(key), NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && Math.Abs(number) < 1e6 ? (int)Math.Round(number) : null;
+    public bool? Flag(string key) => bool.TryParse(Text(key), out bool flag) ? flag : null;
+}
+
+/// <summary>Ответ нейросети в разговоре: слова и просьбы позвать инструменты.</summary>
+public sealed class Reply
+{
+    public string Said = "";
+    public List<Call> Calls = new();
+    public int Spent;
+    /// <summary>Как это сообщение вернуть в разговор.</summary>
+    public Dictionary<string, object> Message = new();
+}
+
+/// <summary>Сервис не принял сам запрос: бывает, что он не знает инструментов или картинок.</summary>
+public sealed class UnfitException : TropoException
+{
+    public UnfitException(string message) : base(message) { }
+}
 
 /// <summary>
 /// Нейросеть по ключу самого человека. Нужна только для фраз, которых программа не поняла сама.
@@ -38,10 +76,17 @@ public sealed class Brain
         _file = file;
         _protect = protect ?? ((data, salt) => ProtectedData.Protect(data, salt, DataProtectionScope.CurrentUser));
         _unprotect = unprotect ?? ((data, salt) => ProtectedData.Unprotect(data, salt, DataProtectionScope.CurrentUser));
+        Load();
+    }
+
+    /// <summary>Перечитывает подключение: ключ могли сменить в другом окне Тропо.</summary>
+    public void Load()
+    {
+        (_address, _model, _key) = (null, "", "");
         try
         {
-            if (!File.Exists(file)) return;
-            var saved = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(file, Encoding.UTF8));
+            if (!File.Exists(_file)) return;
+            var saved = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(_file, Encoding.UTF8));
             string address = saved["address"];
             string key = Encoding.UTF8.GetString(_unprotect(Convert.FromBase64String(saved["key"]), Encoding.UTF8.GetBytes(address)));
             Use(address, saved["model"], key);
@@ -53,6 +98,8 @@ public sealed class Brain
 
     public bool Ready => _address != null;
     public string Host => _address?.Host ?? "";
+    /// <summary>Нейросеть на этом же компьютере: наружу ничего не уходит.</summary>
+    public bool Local => _address?.IsLoopback == true;
 
     /// <summary>Запоминает подключение на время работы. На диск пишет <see cref="Save"/>.</summary>
     public void Use(string address, string model, string key)
@@ -83,9 +130,48 @@ public sealed class Brain
         (_address, _model, _key) = (null, "", "");
     }
 
-    public Wish Choose(string phrase)
+    public Wish Choose(string phrase) => Pick(Malysh.Memory.Hide(phrase));   // похожее на пароль нейросети ни к чему
+
+    Wish Pick(string phrase) => Parse(Send(new()
     {
-        var request = (HttpWebRequest)WebRequest.Create(_address!.OriginalString.TrimEnd('/') + "/chat/completions");
+        ["model"] = _model,
+        ["messages"] = new object[]
+        {
+            new Dictionary<string, string> { ["role"] = "system", ["content"] = Prompt },
+            new Dictionary<string, string> { ["role"] = "user", ["content"] = phrase.Length > 500 ? phrase.Substring(0, 500) : phrase },
+        },
+    }));
+
+    /// <summary>
+    /// Разговор с инструментами. Температуру не передаём: новые модели отвечают на неё ошибкой.
+    /// </summary>
+    public Reply Ask(IEnumerable<object> messages, object[]? tools = null)
+    {
+        var body = new Dictionary<string, object> { ["model"] = _model, ["messages"] = messages.ToArray() };
+        if (tools is { Length: > 0 }) body["tools"] = tools;
+        if (!Local || _plain) return Answer(Send(body));
+        // Местная модель иначе думает вслух по минуте на каждый шаг.
+        body["reasoning_effort"] = "none";
+        try { return Answer(Send(body)); }
+        catch (UnfitException)
+        {
+            body.Remove("reasoning_effort");
+            Reply reply = Answer(Send(body));
+            _plain = true;   // дело было в этом слове: больше его не шлём
+            return reply;
+        }
+    }
+
+    bool _plain;
+    volatile HttpWebRequest? _going;
+
+    /// <summary>Человек нажал «Стоп»: ответа больше не ждём.</summary>
+    public void Cancel() => _going?.Abort();
+
+    string Send(Dictionary<string, object> content)
+    {
+        if (_address == null) throw new TropoException("Нейросеть не подключена. Напиши «ключ».");
+        var request = (HttpWebRequest)WebRequest.Create(_address.OriginalString.TrimEnd('/') + "/chat/completions");
         request.Method = "POST";
         request.ContentType = "application/json";
         // Модель на своём компьютере без видеокарты думает долго.
@@ -93,15 +179,8 @@ public sealed class Brain
         request.AllowAutoRedirect = false;   // ключ уходит только на тот адрес, который ввёл человек
         if (_address.IsLoopback) request.Proxy = null;
         if (_key != "") request.Headers[HttpRequestHeader.Authorization] = "Bearer " + _key;
-        byte[] body = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new Dictionary<string, object>
-        {
-            ["model"] = _model,
-            ["messages"] = new object[]
-            {
-                new Dictionary<string, string> { ["role"] = "system", ["content"] = Prompt },
-                new Dictionary<string, string> { ["role"] = "user", ["content"] = phrase.Length > 500 ? phrase.Substring(0, 500) : phrase },
-            },
-        }));
+        byte[] body = Encoding.UTF8.GetBytes(new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(content));
+        _going = request;
         try
         {
             using (Stream stream = request.GetRequestStream()) stream.Write(body, 0, body.Length);
@@ -110,19 +189,53 @@ public sealed class Brain
             using var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8);
             var text = new char[MaxAnswer];
             int read = reader.ReadBlock(text, 0, text.Length);
-            return Parse(new string(text, 0, read));
+            return new string(text, 0, read);
         }
+        catch (WebException e) when (e.Status == WebExceptionStatus.RequestCanceled) { throw new StopException("Остановился."); }
         catch (WebException e)
         {
-            throw new TropoException((e.Response as HttpWebResponse)?.StatusCode switch
+            throw (e.Response as HttpWebResponse)?.StatusCode switch
             {
-                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Нейросеть не приняла ключ. Ввести другой: «ключ».",
-                HttpStatusCode.NotFound => "По этому адресу нейросети или такой модели нет. Ввести заново: «ключ».",
-                HttpStatusCode.PaymentRequired or (HttpStatusCode)429 => "У сервиса кончился лимит или деньги на счету.",
-                { } code => $"Нейросеть ответила кодом {(int)code}. Попробуй позже.",
-                null => "Нейросеть не ответила. Проверь интернет и адрес.",
-            });
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new TropoException("Нейросеть не приняла ключ. Ввести другой: «ключ»."),
+                HttpStatusCode.NotFound => new TropoException("По этому адресу нейросети или такой модели нет. Ввести заново: «ключ»."),
+                HttpStatusCode.PaymentRequired or (HttpStatusCode)429 => new TropoException("У сервиса кончился лимит или деньги на счету."),
+                HttpStatusCode.BadRequest or (HttpStatusCode)422 => new UnfitException("Нейросеть не приняла такой запрос. Ввести другую модель: «ключ»."),
+                { } code => new TropoException($"Нейросеть ответила кодом {(int)code}. Попробуй позже."),
+                null => new TropoException("Нейросеть не ответила. Проверь интернет и адрес."),
+            };
         }
+        finally { _going = null; }
+    }
+
+    static readonly Regex Thoughts = new(@"^\s*<think>.*?(</think>|\z)", RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Разбирает ответ в разговоре. Непонятное считаем пустым ответом, а не поломкой.</summary>
+    public static Reply Answer(string text)
+    {
+        var reply = new Reply();
+        try
+        {
+            var json = new JavaScriptSerializer { MaxJsonLength = MaxAnswer };
+            var whole = (Dictionary<string, object>)json.DeserializeObject(text);
+            var message = (Dictionary<string, object>)((Dictionary<string, object>)((object[])whole["choices"])[0])["message"];
+            if (message.TryGetValue("content", out object said) && said is string words) reply.Said = Thoughts.Replace(words, "").Trim();
+            if (whole.TryGetValue("usage", out object usage) && usage is Dictionary<string, object> counts && counts.TryGetValue("total_tokens", out object total)) reply.Spent = Convert.ToInt32(total, CultureInfo.InvariantCulture);
+            if (message.TryGetValue("tool_calls", out object list) && list is object[] calls)
+                foreach (Dictionary<string, object> call in calls.OfType<Dictionary<string, object>>().Take(20))
+                {
+                    if (!(call.TryGetValue("function", out object f) && f is Dictionary<string, object> function && function.TryGetValue("name", out object n) && n is string name)) continue;
+                    object? raw = function.TryGetValue("arguments", out object given) ? given : null;
+                    IDictionary<string, object>? args = raw as Dictionary<string, object>;
+                    try { args ??= json.DeserializeObject(raw as string is { Length: > 0 } packed ? packed : "{}") as Dictionary<string, object>; }
+                    catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+                    reply.Calls.Add(new Call(name, args, call.TryGetValue("id", out object id) && id is string mark ? mark : "call_" + reply.Calls.Count));
+                }
+            // Возвращаем сообщение как пришло: сервисы кладут в него своё, без чего следующий запрос не примут.
+            reply.Message = message;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException
+            or InvalidCastException or NullReferenceException or FormatException or OverflowException) { }
+        return reply;
     }
 
     /// <summary>Из ответа берём только действие из списка и название программы. Всё остальное отбрасываем.</summary>
