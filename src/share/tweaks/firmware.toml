@@ -1,0 +1,10 @@
+title = "Обновление прошивок железа"
+why = "fwupd раз в день узнаёт о новых прошивках ноутбука, дисков и док-станций. Ставишь их сам: fwupdmgr update."
+
+[[step]]
+action = "install_package"
+package = "fwupd"
+
+[[step]]
+action = "enable_unit"
+unit = "fwupd-refresh.timer"

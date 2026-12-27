@@ -1,0 +1,713 @@
+"""Что агенту можно делать. Всё остальное ему недоступно.
+
+Нейросеть не получает командную строку. Она выбирает действие из этого списка, а код ниже
+проверяет каждое значение. Действия двух видов: посмотреть (change=False) и поменять
+(change=True). Менять сам, без человека, агент может только там, где auto=True.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import shutil
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import codex, games, pacnew, programs, selfupdate, snap, upgrade
+from .base import LIB, Done, TropoError, sh, write_atomic
+from .health import failed_units
+
+Args = dict[str, str]
+LIMIT = 4000
+
+
+class Refused(Exception):
+    """Действие запрещено или заполнено неправильно. Текст видит и нейросеть, и человек."""
+
+
+@dataclass
+class Result:
+    ok: bool
+    out: str
+
+
+@dataclass(frozen=True)
+class Action:
+    name: str
+    help: str                                  # для нейросети, по-английски
+    params: tuple[str, ...]
+    check: Callable[[Args], Args]
+    run: Callable[[Args], Result]
+    say: str = ""                              # для человека, по-русски
+    change: bool = False
+    auto: bool = False
+    menu: bool = True                          # предлагать ли местной нейросети
+
+
+def _cut(text: str) -> str:
+    text = text.strip()
+    return text if len(text) <= LIMIT else text[:LIMIT // 2] + "\n…\n" + text[-LIMIT // 2:]
+
+
+def _res(d: Done) -> Result:
+    return Result(d.ok, _cut(d.out) or ("ok" if d.ok else f"код {d.code}"))
+
+
+# ---------- проверки значений ----------
+
+UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.\\@-]{0,120}\.(service|socket|timer|path|mount|target)")
+MASKED = re.compile(r"Unit (?:\S*/)?([^\s/]+) is masked")
+PACKAGE = programs.PACKAGE
+
+# Без этих служб человек теряет вход, сеть или сам откат. Их не останавливаем и не выключаем.
+KEEP_UNITS = ("dbus", "systemd-", "plasmalogin", "sddm", "getty", "tropo", "snapper", "grub-btrfsd", "user@")
+KEEP_PACKAGES = {
+    "base", "linux", "linux-firmware", "systemd", "glibc", "pacman", "bash", "sudo", "grub", "btrfs-progs",
+    "snapper", "snap-pac", "grub-btrfs", "mkinitcpio", "networkmanager", "python", "tropoklad", "filesystem",
+}
+
+# Что можно читать и править. Доступ, пароли, загрузка и границы самого агента закрыты.
+OPEN_DIRS = ("/etc/", "/usr/lib/systemd/", "/usr/share/tropo/")
+CLOSED = re.compile(
+    r"^/etc/(shadow|gshadow|passwd|group|subuid|subgid|sudoers|sudo\.conf|doas|pam\.d|security|ssh|ssl|"
+    r"ca-certificates|crypttab|fstab|tropo|pacman\.d/gnupg|NetworkManager/system-connections|"
+    r"wireguard|openvpn|polkit-1|default/grub|mkinitcpio|profile|ld\.so|cron|snapper|iwd|"
+    r"systemd/system/tropo|systemd/system\.control|environment|bash|zsh|fish|xdg/autostart)|"
+    r"(secret|password|token|credential|private|\.key$|\.pem$|\.psk$)", re.IGNORECASE)
+
+
+def _unit(a: Args) -> str:
+    u = a.get("unit", "").strip()
+    if u and "." not in u:
+        u += ".service"
+    if not UNIT.fullmatch(u):
+        raise Refused(f"unit: {u or 'пусто'} не похоже на имя службы")
+    return u
+
+
+def check_unit(a: Args) -> Args:
+    u = _unit(a)
+    if sh("systemctl", "cat", u).code != 0:
+        raise Refused(f"службы {u} нет в системе")
+    return {"unit": u}
+
+
+def check_unit_stop(a: Args) -> Args:
+    out = check_unit(a)
+    if out["unit"].startswith(KEEP_UNITS):
+        raise Refused(f"{out['unit']} выключать нельзя: без неё пропадёт вход или откат")
+    return out
+
+
+def check_package(a: Args) -> Args:
+    p = a.get("package", "").strip()
+    if not PACKAGE.fullmatch(p):
+        raise Refused(f"package: {p or 'пусто'} не похоже на имя пакета")
+    return {"package": p}
+
+
+def check_repo_package(a: Args) -> Args:
+    out = check_package(a)
+    if not sh("pacman", "-Si", out["package"]).ok:
+        raise Refused(f"пакета {out['package']} нет в репозиториях Arch. Сначала найди имя через find_package")
+    return out
+
+
+def check_remove(a: Args) -> Args:
+    out = check_package(a)
+    if out["package"] in KEEP_PACKAGES:
+        raise Refused(f"{out['package']} нужен самой системе, удалять нельзя")
+    if not sh("pacman", "-Q", out["package"]).ok:
+        raise Refused(f"пакет {out['package']} не установлен")
+    return out
+
+
+def _path(a: Args) -> str:
+    raw = a.get("path", "").strip()
+    if not raw.startswith("/") or "\0" in raw:
+        raise Refused("path: нужен полный путь, начиная с /")
+    real = str(Path(raw).resolve())            # раскрываем .. и ссылки, чтобы не обойти запрет
+    for p in (raw, real):
+        if not p.startswith(OPEN_DIRS) or CLOSED.search(p):
+            raise Refused(f"{raw}: этот файл агенту закрыт")
+    return real
+
+
+def check_read(a: Args) -> Args:
+    p = _path(a)
+    if not Path(p).is_file():
+        raise Refused(f"файла {p} нет")
+    return {"path": p}
+
+
+def _with_unit(a: Args, out: Args) -> Args:
+    if a.get("unit", "").strip():
+        out["unit"] = check_unit(a)["unit"]
+    return out
+
+
+def check_write(a: Args) -> Args:
+    p = _path(a)
+    if not p.startswith("/etc/"):
+        raise Refused("менять можно только файлы в /etc")
+    text = a.get("content", "")
+    if not text.strip():
+        raise Refused("content пустой")
+    if len(text) > 64_000:
+        raise Refused("content слишком большой")
+    return _with_unit(a, {"path": p, "content": text if text.endswith("\n") else text + "\n"})
+
+
+def check_restore(a: Args) -> Args:
+    p = _path(a)
+    if not p.startswith("/etc/"):
+        raise Refused("вернуть можно только файлы в /etc")
+    if snap.find_file(p) is None:
+        raise Refused(f"в снимках нет другой версии {p}")
+    return _with_unit(a, {"path": p})
+
+
+def check_query(a: Args) -> Args:
+    q = a.get("query", "").strip()
+    if not re.fullmatch(r"[\w@.+ -]{2,60}", q) or q.startswith("-"):
+        raise Refused("query: нужно слово для поиска")
+    return {"query": q}
+
+
+# Прервать pacman на середине значит оставить систему полусобранной. Брошенный замок update_system снимает сама,
+# убедившись, что им никто не пользуется. Это защита от плохого совета, а не от злого умысла: команду всё равно видит человек.
+PACMAN = re.compile(r"db\.lck|\b(p?kill|killall|fuser|timeout)\b[^\n;]*\b(pacman|makepkg|yay|paru|pamac)", re.IGNORECASE)
+
+
+def check_command(a: Args) -> Args:
+    c = a.get("command", "").strip()
+    if not c or "\0" in c:
+        raise Refused("command пустая")
+    if PACMAN.search(c):
+        raise Refused("не прерывай pacman и не трогай его замок: дождись конца, брошенное обновление закончит update_system")
+    return {"command": c}
+
+
+def check_task(a: Args) -> Args:
+    task = a.get("task", "").strip()
+    if not task or "\0" in task or len(task) > 4000:
+        raise Refused("task пустая или слишком длинная")
+    return _with_unit(a, {"task": task})
+
+
+def check_net(a: Args) -> Args:
+    net = a.get("net", "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", net) or net not in {n[0] for n in _nets()}:
+        raise Refused("net: возьми номер подключения из network")
+    return {"net": net}
+
+
+def check_none(_: Args) -> Args:
+    return {}
+
+
+# ---------- сами действия ----------
+
+def _failed(_: Args) -> Result:
+    return Result(True, "\n".join(failed_units()) or "упавших служб нет")
+
+
+# Убираем из вложенных строк syslog только стандартный префикс перед именем процесса.
+_SYSLOG = re.compile(
+    r"^(?:[A-Z][a-z]{2}\s+\d{1,2} |\d{4}-\d\d-\d\d[T ])\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)? "
+    r"[\w.-]+ (?=[\w./@-]+(?:\[\d+\])?:)"
+)
+
+
+def _messages(raw: str):
+    for line in raw.splitlines():
+        try:
+            record = json.loads(line)
+        except (ValueError, RecursionError):
+            yield _SYSLOG.sub("", line)  # собственная диагностика journalctl
+            continue
+        if not isinstance(record, dict):
+            yield line
+            continue
+        message = record.get("MESSAGE", "")
+        try:
+            if isinstance(message, list):  # journalctl кодирует двоичные данные массивом байтов
+                message = bytes(message).decode(errors="replace")
+        except (ValueError, TypeError, OverflowError):
+            message = "\n".join(map(str, message))
+        # Сохраняем и ошибки без слов «error» и «failed», включая продолжение сообщения.
+        priority = str(record.get("PRIORITY"))
+        prefix = "ERROR: " if priority in ("0", "1", "2", "3") else "WARN: " if priority == "4" else ""
+        for part in str(message).splitlines():
+            yield prefix + _SYSLOG.sub("", part)
+
+
+def _journal(text: str) -> str:
+    # Строк до сорока, длинную режем с середины: ошибка бывает и в начале, и в конце.
+    lines = Counter(line if len(line) <= 600 else f"{line[:300]} … {line[-300:]}" for line in _messages(text))
+    return "\n".join(line if count == 1 else f"{line} (×{count})" for line, count in lines.items())
+
+
+def _unit_log(a: Args) -> Result:
+    st = sh("systemctl", "status", "--no-pager", "--full", "--lines=0", a["unit"])
+    log = sh("journalctl", "--no-pager", "-b", "-u", a["unit"], "-n", "40",
+             "-o", "json", "--all", "--output-fields=MESSAGE,PRIORITY")
+    return Result(True, st.out.strip() + "\n--- журнал ---\n" + _journal(log.out))
+
+
+def _read(a: Args) -> Result:
+    return Result(True, _cut(Path(a["path"]).read_text(errors="replace")))
+
+
+def _disk(_: Args) -> Result:
+    d = shutil.disk_usage("/")
+    top = sh("du", "-xsh", "/var/cache/pacman/pkg", "/var/log", "/var/lib/ollama", "/home", timeout=120)
+    return Result(True, f"занято {d.used / 1e9:.1f} ГБ из {d.total / 1e9:.1f}, свободно {d.free / 1e9:.1f}\n{top.out}")
+
+
+NETS = {"802-3-ethernet": "провод", "802-11-wireless": "Wi-Fi"}
+
+
+def _nets() -> list[list[str]]:
+    """Сохранённые подключения: номер, вид, само ли подключается, на чём сейчас работает."""
+    got = sh("nmcli", "-t", "-f", "UUID,TYPE,AUTOCONNECT,DEVICE", "con", errors=False).out
+    rows = [x.split(":", 3) for x in got.splitlines()]
+    return [r for r in rows if len(r) == 4 and r[1] in NETS]
+
+
+def network_status():
+    unit = "NetworkManager.service"
+    now, boot = (sh("systemctl", what, unit, errors=False).out.strip() for what in ("is-active", "is-enabled"))
+    nets = _nets()
+    candidates = [row for row in nets if row[3]] or nets
+    # Не угадываем, к какой из нескольких сетей человек хочет подключаться.
+    net = candidates[0][0] if len(candidates) == 1 and candidates[0][2] == "no" else ""
+    return now, boot, nets, net
+
+
+def _network(_: Args) -> Result:
+    # Названия сетей и адреса не говорим: ответ может уйти чужому сервису, а для починки они не нужны.
+    unit = "NetworkManager.service"
+    now, boot, nets, net_id = network_status()
+    out = [f"{unit}: сейчас {now}, при включении компьютера {boot}",
+           f"интернет: {sh('nmcli', 'networking', 'connectivity', errors=False).out.strip() or 'неизвестно'}"]
+    for net, kind, auto, device in nets:
+        out.append(f"{NETS[kind]}, net={net}: {'подключено' if device else 'не подключено'}, "
+                   f"подключается само: {'да' if auto == 'yes' else 'НЕТ'}")
+    # Сеть может работать сейчас и пропасть после перезагрузки. Делаем вывод сами, нейросеть его пропускает.
+    todo = [] if boot == "enabled" else [f"enable_unit(unit={unit})"]
+    if net_id:
+        todo.append(f"network_by_itself(net={net_id})")
+    elif not todo and not any(n[2] == "yes" for n in ([r for r in nets if r[3]] or nets)):
+        out.append("ВЫВОД: не удалось определить подключение для автозапуска")
+        return Result(True, "\n".join(out))
+    out.append("ВЫВОД: после перезагрузки интернета НЕ будет, даже если сейчас он есть. Нужно: " + " и ".join(todo)
+               if todo else "ВЫВОД: после перезагрузки сеть поднимется сама")
+    return Result(True, "\n".join(out))
+
+
+def _connect_itself(a: Args) -> Result:
+    return _res(sh("nmcli", "con", "mod", a["net"], "connection.autoconnect", "yes"))
+
+
+def _find(a: Args) -> Result:
+    if hits := programs.search(a["query"]):
+        return Result(True, "\n".join(hit.line() for hit in hits))
+    r = sh("pacman", "-Ss", *a["query"].split())
+    return Result(True, "\n".join(r.out.splitlines()[:24]) or "ничего не нашлось")
+
+
+def _restart(a: Args) -> Result:
+    sh("systemctl", "reset-failed", a["unit"])
+    r = sh("systemctl", "restart", a["unit"], timeout=120)
+    if not r.ok:
+        return _res(r)
+    return Result(True, sh("systemctl", "is-active", a["unit"]).out.strip())
+
+
+# В Arch эти службы живут в сеансе человека. Область действия не выбирает модель.
+SESSION_AUDIO = {"pipewire.socket", "pipewire-pulse.socket", "wireplumber.service"}
+
+
+SPEAKER = "@DEFAULT_AUDIO_SINK@"
+
+
+def _speaker(*args):
+    return sh(str(LIB / "as-person"), "wpctl", *args, errors=False, timeout=15)
+
+
+def volume() -> tuple[float, bool] | None:
+    """Громкость человека за компьютером и выключен ли звук. None: спросить не у кого или играть не на чем."""
+    got = _speaker("get-volume", SPEAKER)
+    said = re.search(r"Volume:\s*(\d+)[.,](\d+)", got.out)              # в русском сеансе дробь через запятую
+    return (float(f"{said[1]}.{said[2]}"), "[MUTED]" in got.out) if got.ok and said else None
+
+
+def _sound_on(_: Args) -> Result:
+    done = _speaker("set-mute", SPEAKER, "0")
+    if done.ok and (now := volume()) and now[0] < 0.01:
+        done = _speaker("set-volume", SPEAKER, "40%")
+    return _res(done)
+
+
+def _audible(_: Args) -> bool:
+    now = volume()
+    return bool(now and now[0] >= 0.01 and not now[1])
+
+
+def _manager(unit):
+    if unit in SESSION_AUDIO:
+        return (str(LIB / "as-person"), "systemctl", "--user")
+    return ("systemctl",)
+
+
+def enable_status(unit):
+    return sh(*_manager(unit), "is-enabled", unit, errors=False).out.strip()
+
+
+def check_enable(a):
+    unit = _unit(a)
+    if unit in SESSION_AUDIO:
+        if enable_status(unit) not in ("disabled", "masked", "masked-runtime", "enabled"):
+            raise Refused(f"не нашёл {unit} в сеансе пользователя")
+        return {"unit": unit}
+    return check_unit(a)
+
+
+def _started(unit):
+    if not _runs(unit) or unit != "NetworkManager.service":
+        return _runs(unit)
+    for _ in range(20):                        # Wi-Fi и роутер отвечают не сразу
+        if sh("ip", "route", "show", "default").out.strip():
+            return True
+        time.sleep(1)
+    return False
+
+
+def _enabled_and_running(a):
+    unit = a["unit"]
+    if unit in SESSION_AUDIO:
+        return enable_status(unit) == "enabled" and sh(*_manager(unit), "is-active", unit).ok
+    return _runs(unit) and _boots(unit)
+
+
+def _enable(a: Args) -> Result:
+    # Замаскированную службу systemctl не включает. Маску снимаем только с тех, кого он сам назвал:
+    # это служба, на которую человек согласился, и её же сокет или таймер.
+    manager = _manager(a["unit"])
+    for _ in range(5):
+        done = sh(*manager, "enable", "--now", a["unit"], timeout=120)
+        masked = MASKED.search(done.out)
+        if done.ok or not masked or (a["unit"] in SESSION_AUDIO and masked[1] != a["unit"]):
+            break
+        if not sh(*manager, "unmask", masked[1]).ok:
+            break
+    return _res(done)
+
+
+def _disable(a: Args) -> Result:
+    return _res(sh("systemctl", "disable", "--now", a["unit"], timeout=120))
+
+
+# snap-pac снимает систему вокруг каждого pacman. Агент уже сделал свою пару, вторая не нужна.
+QUIET = {"SNAP_PAC_SKIP": "y"}
+
+
+def _check_multilib(a: Args) -> Args:
+    if a:
+        raise Refused("Для multilib нельзя задавать адрес или параметры.")
+    try:
+        games.multilib(games.CONF.read_bytes())
+    except (ValueError, OSError) as error:
+        raise Refused(str(error)) from error
+    return {}
+
+
+def _enable_multilib(a: Args) -> Result:
+    _check_multilib(a)
+    old = games.CONF.read_bytes()
+    new = games.multilib(old)
+    if old != new:
+        write_atomic(games.CONF, new)
+    return Result(games.enabled(), "multilib")
+
+
+def _game_package(a: Args) -> Args:
+    out = check_package(a)
+    if out["package"] not in games.PACKAGES:
+        raise Refused("Неизвестный игровой пакет.")
+    return out
+
+
+def _game_install(a: Args) -> Result:
+    result = _pacman("-S", "--needed", games.target(a["package"]))
+    return Result(result.ok and _has(a) and games.enabled(), result.out)
+
+
+def _install(a: Args) -> Result:
+    done = sh("pacman", "-S", "--noconfirm", "--needed", a["package"], timeout=1800, env=QUIET)
+    return _res(done if done.ok else Done(done.code, upgrade.explain(done.out)))      # сначала причина, потом вывод pacman
+
+
+def _reinstall(a: Args) -> Result:
+    return _res(sh("pacman", "-S", "--noconfirm", a["package"], timeout=1800, env=QUIET))
+
+
+def _remove(a: Args) -> Result:
+    return _res(sh("pacman", "-R", "--noconfirm", a["package"], timeout=600, env=QUIET))
+
+
+def _update(_: Args) -> Result:
+    return _pacman("-Syu")
+
+
+def keyring() -> Result:
+    return _pacman("-Sy", "--needed", "archlinux-keyring")
+
+
+def _pacman(*args) -> Result:
+    done = sh("pacman", args[0], "--noconfirm", *args[1:], timeout=1800 if args[0] == "-S" else 7200, env=QUIET)
+    return Result(done.ok, "" if done.ok else upgrade.explain(done.out))
+
+
+def _clean(_: Args) -> Result:
+    return _res(sh("paccache", "-rk2", timeout=300))
+
+
+def _reload(a: Args) -> Result | None:
+    sh("systemctl", "daemon-reload")
+    return _restart(a) if a.get("unit") else None
+
+
+def _write(a: Args) -> Result:
+    p = Path(a["path"])
+    old = p.read_text(errors="replace") if p.is_file() else ""
+    write_atomic(p, a["content"])
+    diff = "\n".join(difflib.unified_diff(old.splitlines(), a["content"].splitlines(), "было", "стало", lineterm=""))
+    r = _reload(a)
+    return Result(r.ok, f"{diff}\n{r.out}") if r else Result(True, _cut(diff) or "без изменений")
+
+
+def _restore(a: Args) -> Result:
+    found = snap.find_file(a["path"])
+    if found is None:
+        return Result(False, "в снимках нет другой версии")
+    num, old = found
+    dst = Path(a["path"])
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.tropo")
+    shutil.copy2(old, tmp)
+    st = old.stat()
+    shutil.chown(tmp, st.st_uid, st.st_gid)
+    tmp.replace(dst)
+    r = _reload(a)
+    text = f"файл взят из снимка {num}"
+    return Result(r.ok, f"{text}\n{r.out}") if r else Result(True, text)
+
+
+def _command(a: Args) -> Result:
+    return _res(sh("bash", "-c", a["command"], timeout=1800))
+
+
+def check_defaults(a: Args) -> Args:
+    if a.get("file") not in pacnew.FILES:
+        raise Refused("Неизвестный файл настроек.")
+    return {"file": a["file"]}
+
+
+def _merge_defaults(a: Args) -> Result:
+    try:
+        path, extra, old, result = pacnew.prepare(a["file"])
+    except (ValueError, TypeError, RecursionError, TropoError):
+        return Result(False, "Не удалось разобрать настройки.")
+    if old != result:
+        write_atomic(path, result)
+    extra.unlink()
+    return Result(True, "Настройки обновлены.")
+
+
+def _codex(a: Args) -> Result:
+    return Result(*codex.work(a["task"], a.get("unit", "")))
+
+
+# ---------- правда ли сделано ----------
+
+def _runs(unit: str) -> bool:
+    out = sh("systemctl", "show", unit, "-p", "ActiveState,Result,Type,TriggeredBy").out
+    has = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if has.get("ActiveState") == "active":
+        return True
+    # Разовая служба отработала и вышла, а печать спит, пока её не разбудит сокет.
+    return has.get("Result") == "success" and has.get("ActiveState") == "inactive" and (
+        has.get("Type") == "oneshot" or any(sh("systemctl", "is-active", u).ok for u in has.get("TriggeredBy", "").split()))
+
+
+def _boots(unit: str) -> bool:
+    return sh("systemctl", "is-enabled", unit).ok
+
+
+def _has(a: Args) -> bool:
+    return sh("pacman", "-Q", a["package"]).ok
+
+
+def _file(a: Args) -> bool:
+    path = Path(a["path"])
+    return path.is_file() and ("content" not in a or path.read_text(errors="replace").strip() == a["content"].strip()) and (
+        not a.get("unit") or _runs(a["unit"]))
+
+
+def cache_candidates() -> bool | None:
+    result = sh("paccache", "-dk2", timeout=300)
+    if result.ok:
+        if "no candidate packages" in result.out:
+            return False
+        if re.search(r"dry run: [1-9]\d* candidates", result.out):
+            return True
+    return None
+
+
+def damaged_package(package: str) -> bool | None:
+    # Полная проверка читает содержимое файлов. Делаем её только для конкретного пакета.
+    result = sh("pacman", "-Qkk", package, timeout=300)
+    if result.code not in (0, 1):
+        return None
+    for line in result.out.splitlines():
+        if line.startswith(f"warning: {package}: /usr/") and line.endswith(("(SHA256 checksum mismatch)", "(Size mismatch)")):
+            return True
+    return False if result.ok else None
+
+
+PROOF: dict[str, Callable[[Args], bool]] = {
+    "clean_package_cache": lambda _: cache_candidates() is False,
+    "restart_unit": lambda a: _started(a["unit"]),
+    "enable_unit": _enabled_and_running,
+    "disable_unit": lambda a: not sh("systemctl", "is-active", a["unit"]).ok and not _boots(a["unit"]),
+    "sound_on": _audible,
+    "network_by_itself": lambda a: any(n[0] == a["net"] and n[2] == "yes" for n in _nets()),
+    "enable_multilib": lambda _: games.enabled(),
+    "install_game_package": _has,
+    "install_package": _has,
+    "reinstall_package": lambda a: _has(a) and sh("pacman", "-Qk", a["package"]).ok
+                                   and damaged_package(a["package"]) is not True,
+    "remove_package": lambda a: not _has(a),
+    "restore_file": _file,
+    "write_config": _file,
+}
+
+
+def steam_plan(steps):
+    return ([n for n, _ in steps[:2]] == ["enable_multilib", "update_system"] and len(steps) >= 3
+            and all(n == "install_game_package" and a.get("package") in games.PACKAGES for n, a in steps[2:])
+            and steps[-1][1]["package"] == "steam")
+
+
+def steam_result(verified):
+    return {True: "Steam установлен, 32-битный Vulkan видит видеокарту",
+            None: "Steam установлен, но проверить 32-битный Vulkan не удалось",
+            False: "Не удалось подтвердить установку Steam или работу видеокарты через 32-битный Vulkan"}[verified]
+
+
+def proven(steps: list[tuple[str, Args]]) -> bool | None:
+    """True: проверили, так и есть. False: по журналу сделано, а на деле нет. None: проверить нечем."""
+    checks = [PROOF[n](a) for n, a in steps if n in PROOF]
+    if all(checks) and steam_plan(steps):
+        return games.vulkan32()
+    return all(checks) if checks else None
+
+
+ALL: dict[str, Action] = {x.name: x for x in (
+    Action("failed_units", "list services that failed", (), check_none, _failed, "какие службы упали"),
+    Action("unit_log", "status and last log lines of one service", ("unit",), check_unit, _unit_log, "журнал {unit}"),
+    Action("read_config", "read one config file in /etc", ("path",), check_read, _read, "файл {path}"),
+    Action("disk_usage", "how full the disk is", (), check_none, _disk, "место на диске"),
+    Action("network", "is there internet, does NetworkManager start at boot, which saved connections come up by themselves",
+           (), check_none, _network, "сеть"),
+    Action("find_package", "search the Arch repositories", ("query",), check_query, _find, "есть ли пакет {query}"),
+
+    Action("restart_unit", "restart a service", ("unit",), check_unit, _restart,
+           "перезапустить {unit}", change=True, auto=True),
+    Action("restore_file", "put back the previous version of a config file from a snapshot, "
+           "then restart unit if given; best fix when a config was broken", ("path", "unit"),
+           check_restore, _restore, "вернуть прежний {path} из снимка", change=True, auto=True),
+    Action("install_package", "install a package from the Arch repositories", ("package",),
+           check_repo_package, _install, "установить {package}", change=True, auto=True),
+    Action("reinstall_package", "reinstall a package whose files are missing or damaged", ("package",),
+           check_repo_package, _reinstall, "переустановить {package}", change=True, auto=True),
+    Action("clean_package_cache", "delete old downloaded packages to free space", (), check_none, _clean,
+           "удалить старые скачанные пакеты", change=True, auto=True),
+
+    Action("enable_unit", "start a service now and at every boot, also when it is masked", ("unit",), check_enable, _enable,
+           "включить {unit}", change=True),
+    Action("network_by_itself", "let one saved connection come up by itself at every boot; take net from network", ("net",),
+           check_net, _connect_itself, "подключать эту сеть самой при включении", change=True),
+    Action("sound_on", "", (), check_none, _sound_on, "включить звук", change=True, menu=False),
+    Action("disable_unit", "stop a service and keep it off", ("unit",), check_unit_stop, _disable,
+           "выключить {unit}", change=True),
+    Action("remove_package", "remove a package", ("package",), check_remove, _remove,
+           "удалить {package}", change=True),
+    Action("enable_multilib", "", (), _check_multilib, _enable_multilib,
+           "включить раздел Arch с 32-битными программами", change=True, menu=False),
+    Action("install_game_package", "", ("package",), _game_package, _game_install,
+           "установить {package}", change=True, menu=False),
+    Action("update_self", "", (), check_none, lambda _: _res(selfupdate.update(install=True)),
+           "обновить Тропо", change=True, menu=False),
+    Action("update_system", "full system update", (), check_none, _update,
+           "обновить всю систему", change=True),
+    Action("write_config", "write the whole text of one file in /etc, then restart unit if given",
+           ("path", "content", "unit"), check_write, _write, "записать {path}", change=True),
+    Action("run_command", "any shell command, only when nothing above fits", ("command",),
+           check_command, _command, "выполнить: {command}", change=True),
+    Action("merge_defaults", "", ("file",), check_defaults, _merge_defaults,
+           "добавить новые настройки в {file}", change=True, menu=False),
+    Action("codex", "give the whole task to Codex", ("task", "unit"), check_task, _codex, "{task}", change=True, menu=False),
+)}
+
+
+# Служба чего: «cups.service» человеку ничего не говорит.
+SERVICES = {
+    "cups": "печати", "cups-browsed": "поиска принтеров", "avahi-daemon": "поиска устройств в сети",
+    "NetworkManager": "сети", "systemd-networkd": "сети", "systemd-resolved": "адресов сайтов",
+    "wpa_supplicant": "Wi-Fi", "iwd": "Wi-Fi", "bluetooth": "Bluetooth",
+    "alsa-restore": "звука", "pipewire": "звука", "pipewire-pulse": "звука", "wireplumber": "звука", "rtkit-daemon": "звука",
+    "systemd-timesyncd": "точного времени", "chronyd": "точного времени",
+    "plasmalogin": "входа в систему", "sddm": "входа в систему", "ollama": "местной нейросети",
+    "firewalld": "защиты сети", "ufw": "защиты сети", "sshd": "удалённого входа",
+}
+
+
+def service(unit: str) -> str:
+    """Чем занята служба, по-русски. Незнакомая: пустая строка."""
+    name, _, kind = unit.rpartition(".")
+    return SERVICES.get(name if kind in ("service", "socket", "path", "timer") else unit, "")
+
+
+def describe(name: str, args: Args, *, tech: bool = True) -> str:
+    """Действие словами для человека. tech: рядом имя службы, как его знает система."""
+    act = ALL[name]
+    if not act.say:
+        return name
+    values = {k: args.get(k, "") for k in act.params}
+    if known := service(str(values.get("unit", ""))):
+        word = "службы" if name == "unit_log" else "службу"         # журнал службы, но включить службу
+        values["unit"] = f"{word} {known}" + (f" ({values['unit']})" if tech else "")
+    return act.say.format(**values)
+
+
+def stays(steps) -> str:
+    """Шаги в сеансе человека снимок системы не хранит. Говорим об этом сразу, а не после отката."""
+    session = any(n == "sound_on" or (n == "enable_unit" and a.get("unit") in SESSION_AUDIO) for n, a in steps)
+    return "откат системы это не вернёт" if session else ""
+
+
+def service_names(steps):
+    return list(dict.fromkeys(a["unit"] for n, a in steps if "{unit}" in ALL[n].say and service(a["unit"])))
+
+
+def without_names(text, units):
+    for unit in units:
+        text = text.replace(f" ({unit})", "").replace(unit, service(unit))
+    return text

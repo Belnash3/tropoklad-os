@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="90" viewBox="0 0 140 90">
+<!-- Фон уведомлений, меню панели и подсказок. Почти непрозрачный: без видеокарты размытия нет, и текст ложился бы на текст. -->
+<g id="topleft"><path fill="#2f6b52" d="M0 14A14 14 0 0 1 14 0V14Z"/><path fill="#081c16" d="M1 14A13 13 0 0 1 14 1V14Z"/></g>
+<g id="top"><path fill="#2f6b52" d="M14 0H50V14H14Z"/><path fill="#081c16" d="M14 1H50V14H14Z"/></g>
+<g id="topright"><path fill="#2f6b52" d="M50 0A14 14 0 0 1 64 14H50Z"/><path fill="#081c16" d="M50 1A13 13 0 0 1 63 14H50Z"/></g>
+<g id="left"><path fill="#2f6b52" d="M0 14H14V50H0Z"/><path fill="#081c16" d="M1 14H14V50H1Z"/></g>
+<path id="center" fill="#081c16" d="M14 14H50V50H14Z"/>
+<g id="right"><path fill="#2f6b52" d="M50 14H64V50H50Z"/><path fill="#081c16" d="M50 14H63V50H50Z"/></g>
+<g id="bottomleft"><path fill="#2f6b52" d="M0 50H14V64A14 14 0 0 1 0 50Z"/><path fill="#081c16" d="M1 50H14V63A13 13 0 0 1 1 50Z"/></g>
+<g id="bottom"><path fill="#2f6b52" d="M14 50H50V64H14Z"/><path fill="#081c16" d="M14 50H50V63H14Z"/></g>
+<g id="bottomright"><path fill="#2f6b52" d="M50 50H64A14 14 0 0 1 50 64Z"/><path fill="#081c16" d="M50 50H63A13 13 0 0 1 50 63Z"/></g>
+<g transform="translate(70)">
+<path id="mask-topleft" d="M0 14A14 14 0 0 1 14 0V14Z"/>
+<path id="mask-top" d="M14 0H50V14H14Z"/>
+<path id="mask-topright" d="M50 0A14 14 0 0 1 64 14H50Z"/>
+<path id="mask-left" d="M0 14H14V50H0Z"/>
+<path id="mask-center" d="M14 14H50V50H14Z"/>
+<path id="mask-right" d="M50 14H64V50H50Z"/>
+<path id="mask-bottomleft" d="M0 50H14V64A14 14 0 0 1 0 50Z"/>
+<path id="mask-bottom" d="M14 50H50V64H14Z"/>
+<path id="mask-bottomright" d="M50 50H64A14 14 0 0 1 50 64Z"/>
+</g>
+<rect id="hint-top-margin" x="0" y="74" width="8" height="8" fill="none"/>
+<rect id="hint-bottom-margin" x="12" y="74" width="8" height="8" fill="none"/>
+<rect id="hint-left-margin" x="24" y="74" width="8" height="8" fill="none"/>
+<rect id="hint-right-margin" x="36" y="74" width="8" height="8" fill="none"/>
+</svg>

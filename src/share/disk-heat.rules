@@ -1,0 +1,3 @@
+# Градусник дисков SATA. NVMe ядро показывает само, а для SATA нужен модуль drivetemp, его никто не включает.
+# Только для SSD: старый жёсткий диск от частых вопросов о температуре может не засыпать.
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_BUS}=="ata", ATTR{queue/rotational}=="0", RUN{builtin}+="kmod load drivetemp"

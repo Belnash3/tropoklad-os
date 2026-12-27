@@ -1,0 +1,9 @@
+[Unit]
+Description=Тропо на столе: что-то изменилось
+PartOf=graphical-session.target
+
+[Path]
+PathModified=%t/tropo-window/out
+PathChanged=/var/lib/tropo/crew-%U.json
+PathChanged=/var/lib/tropo/journal.db
+PathChanged=/var/lib/tropo/pantry-summary.json

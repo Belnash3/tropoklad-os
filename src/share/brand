@@ -1,0 +1,5 @@
+# Имя системы. Меняется здесь, остальное берёт отсюда.
+BRAND="Тропоклад OS"
+BRAND_LATIN="Tropoklad OS"
+BRAND_ID="tropoklad"
+BRAND_REPO=""

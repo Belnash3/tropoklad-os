@@ -1,0 +1,11 @@
+[Unit]
+Description=Тропо: ежедневный обход системы
+Wants=network-online.target
+After=network-online.target ollama.service tropo-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tropo daily
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle

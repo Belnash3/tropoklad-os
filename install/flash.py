@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Проверка ISO и безопасная запись на USB носитель в Linux и macOS."""
+import argparse
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+BUSY = "Флешка открыта. Отключи её в проводнике, из компьютера не вынимай."
+UNVERIFIED = "Записано, перечитать с самой флешки не удалось."
+
+
+class FlashError(Exception):
+    pass
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise FlashError(f"Команда не выполнилась: {args[0]}") from exc
+
+
+@contextmanager
+def verified_image(image, checksum, signature, allowed_signers, signer):
+    paths = [Path(value) for value in (image, checksum, signature, allowed_signers)]
+    for path in paths:
+        if not path.is_file():
+            raise FlashError(f"Укажи путь к файлу на компьютере: {path}")
+    expected = verify_signature(*paths[1:], signer)
+    with paths[0].open("rb") as source:
+        digest = hashlib.sha256()
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+        if not source.tell() or digest.hexdigest() != expected:
+            raise FlashError("SHA-256 образа не совпал")
+        source.seek(0)
+        yield source, expected
+
+
+def verify(image, checksum, signature, allowed_signers, signer):
+    with verified_image(image, checksum, signature, allowed_signers, signer):
+        return True
+
+
+def verify_signature(sum_path, sig_path, key_path, signer):
+    signed = sum_path.read_bytes()
+    try:
+        subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(key_path), "-I", signer,
+                        "-n", "file", "-s", str(sig_path)], input=signed, check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise FlashError("Подпись не подтверждена доверенным ключом") from exc
+    match = re.fullmatch(rb"([a-fA-F0-9]{64}) [ *][^\r\n]+\r?\n?", signed)
+    if not match:
+        raise FlashError("Неверный формат файла суммы")
+    return match[1].decode("ascii").lower()
+
+
+def linux_disks():
+    data = json.loads(run("lsblk", "--json", "--bytes", "--output",
+                          "NAME,TYPE,SIZE,RM,TRAN,MODEL,SERIAL,MOUNTPOINTS,LABEL,FSTYPE,RO"))
+    result = []
+
+    def descendants(node):
+        yield node
+        for child in node.get("children") or []:
+            yield from descendants(child)
+
+    for item in data["blockdevices"]:
+        if (item.get("type") != "disk" or item.get("rm") not in (1, "1")
+                or (item.get("tran") or "").lower() != "usb" or item.get("ro") in (1, "1")):
+            continue
+        nodes = list(descendants(item))
+        mounts = [m for node in nodes for m in node.get("mountpoints") or [] if m]
+        if any(m in {"/", "/boot", "/boot/efi", "/efi", "/usr", "/var", "/home", "[SWAP]"} for m in mounts):
+            continue
+        content = [v for node in nodes for v in (node.get("label"), node.get("fstype")) if v]
+        result.append({"path": "/dev/" + item["name"], "name": (item.get("model") or item["name"]).strip(),
+                       "size": int(item["size"]), "serial": item.get("serial") or "",
+                       "removable": True, "usb": True, "root": False, "mounted": bool(mounts),
+                       "content": ", ".join(content + mounts) or "меток нет"})
+    return result
+
+
+def mac_disks():
+    info = plistlib.loads(subprocess.run(["diskutil", "list", "-plist"], check=True,
+                                         capture_output=True).stdout)
+    result = []
+    root_info = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", "/"],
+        check=True, capture_output=True).stdout)
+    root_id = root_info.get("DeviceIdentifier", "")
+    if not root_id:
+        raise FlashError("Не удалось определить системный диск")
+    stores = root_info.get("APFSPhysicalStores", [])
+    protected = {root_id, *(p["APFSPhysicalStore"] for p in stores)}
+    if root_info.get("APFSContainerReference") and not stores:
+        container = plistlib.loads(subprocess.run(["diskutil", "apfs", "list", "-plist"],
+                                                  check=True, capture_output=True).stdout)
+        protected.update(p["DeviceIdentifier"] for c in container["Containers"] for p in c["PhysicalStores"])
+        if len(protected) == 1:
+            raise FlashError("Не удалось определить носитель APFS")
+    for entry in info.get("AllDisksAndPartitions", []):
+        ident = entry.get("DeviceIdentifier", "")
+        if not re.fullmatch(r"disk[0-9]+", ident):
+            continue
+        try:
+            details = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", ident],
+                check=True, capture_output=True).stdout)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if (any(d == ident or d.startswith(ident + "s") for d in protected)
+                or details.get("Internal") is not False or details.get("RemovableMedia") is not True
+                or str(details.get("BusProtocol", "")).upper() != "USB"):
+            continue
+        parts = entry.get("Partitions", [])
+        labels = [part.get("VolumeName", "") for part in parts if part.get("VolumeName")]
+        result.append({"path": "/dev/" + ident, "name": details.get("MediaName", ident),
+                       "size": int(details.get("TotalSize", 0)),
+                       "serial": str(details.get("SerialNumber") or details.get("DeviceTreePath") or ""), "removable": True,
+                       "usb": True, "root": False, "content": ", ".join(labels) or "разделы/данные"})
+    return result
+
+
+def disks():
+    if sys.platform == "darwin":
+        return mac_disks()
+    if sys.platform.startswith("linux"):
+        return linux_disks()
+    raise FlashError("Поддерживаются только Linux и macOS")
+
+
+def same_disk(before, after):
+    fields = ("path", "name", "size", "serial", "removable", "usb", "root", "mounted")
+    return all(before.get(field) == after.get(field) for field in fields)
+
+
+def write_image(image, checksum, signature, allowed_signers, signer, device,
+                inventory=disks, opener=os.open, input_fn=input, stdin=None):
+    if stdin is None:
+        stdin = sys.stdin
+    if not stdin.isatty():
+        raise FlashError("Подтверждение возможно только в настоящем терминале")
+    devices = inventory()
+    initial = [item for item in devices if item["path"] == device]
+    if len(initial) != 1:
+        raise FlashError("Устройство не найдено или неоднозначно")
+    selected = initial[0]
+    if selected.get("root") or not selected.get("removable") or not selected.get("usb"):
+        raise FlashError("Разрешён только съёмный USB диск")
+    if sum(item.get("name") == selected.get("name") for item in devices) != 1:
+        raise FlashError("Названия дисков совпадают, безопасно подтвердить выбор нельзя")
+    if not selected.get("serial") or not selected["name"] or not selected["name"].isprintable():
+        raise FlashError("Нет надёжного идентификатора флешки")
+    if selected.get("mounted"):
+        raise FlashError(BUSY)
+    before = Path(device).stat()
+    print(f"Всё сотрётся! Диск: {selected['name']} ({selected['size']} байт), устройство {device}")
+    if input_fn(f"Для записи набери название диска {selected['name']}: ") != selected["name"]:
+        raise FlashError("Название не совпало, запись отменена")
+    with verified_image(image, checksum, signature, allowed_signers, signer) as (image_file, expected):
+        if os.fstat(image_file.fileno()).st_size > selected["size"]:
+            raise FlashError("Образ больше флешки")
+
+        def recheck():
+            devices = inventory()
+            matches = [item for item in devices if item["name"] == selected["name"]]
+            if (len(matches) != 1 or not same_disk(selected, matches[0])
+                    or not os.path.samestat(before, Path(device).stat())):
+                raise FlashError("Флешка изменилась. Начни заново.")
+
+        recheck()
+        if sys.platform == "darwin":
+            try:
+                run("diskutil", "unmountDisk", device)
+            except FlashError as exc:
+                raise FlashError(BUSY) from exc
+            recheck()
+        try:
+            flags = os.O_RDWR | os.O_NOFOLLOW
+            if sys.platform.startswith("linux"):
+                flags |= os.O_EXCL
+            fd = opener(device, flags)
+        except OSError as exc:
+            if exc.errno == errno.EBUSY:
+                raise FlashError(BUSY) from exc
+            raise FlashError("Не удалось открыть флешку для записи. Проверь права доступа.") from exc
+        with os.fdopen(fd, "r+b", closefd=True) as disk:
+            opened = os.fstat(disk.fileno())
+            try:
+                current_stat = Path(device).stat()
+            except OSError as exc:
+                raise FlashError("Устройство исчезло после открытия") from exc
+            if not (os.path.samestat(before, opened) and os.path.samestat(opened, current_stat) and stat_is_device(opened)):
+                raise FlashError("Открытое устройство не совпадает с выбранной флешкой")
+            recheck()
+            disk.seek(0)
+            while chunk := image_file.read(1024 * 1024):
+                count = disk.write(chunk)
+                if count != len(chunk):
+                    raise FlashError("Запись оборвалась")
+            disk.flush()
+            os.fsync(disk.fileno())
+            try:
+                if sys.platform == "darwin":
+                    fcntl.fcntl(fd, getattr(fcntl, "F_NOCACHE", 48), 1)
+                elif sys.platform.startswith("linux"):
+                    fcntl.ioctl(fd, 0x1261)  # BLKFLSBUF
+                else:
+                    raise FlashError(UNVERIFIED)
+            except OSError as exc:
+                raise FlashError(UNVERIFIED) from exc
+            remaining = image_file.tell()
+            disk.seek(0)
+            digest = hashlib.sha256()
+            while remaining > 0:
+                chunk = disk.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    raise FlashError("Чтение оборвалось")
+                if len(chunk) > remaining:
+                    raise FlashError("Прочитано больше данных, чем осталось в образе")
+                digest.update(chunk)
+                remaining -= len(chunk)
+            if digest.hexdigest() != expected:
+                raise FlashError("Проверка после записи не совпала")
+    print("Запись завершена, прочитанные данные совпали с образом.")
+
+
+def stat_is_device(info):
+    import stat
+
+    return stat.S_ISBLK(info.st_mode) or stat.S_ISCHR(info.st_mode)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Проверить ISO и записать его на USB")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list", help="показать съёмные USB диски")
+    for action in ("check", "write"):
+        command = sub.add_parser(action)
+        command.add_argument("--image", required=True, help="путь к файлу ISO")
+        command.add_argument("--checksum", required=True, help="подписанный файл SHA-256")
+        command.add_argument("--signature", required=True, help="подпись ssh-keygen")
+        command.add_argument("--allowed-signers", required=True, help="доверенный открытый ключ")
+        command.add_argument("--signer", required=True, help="имя подписанта")
+        if action == "write":
+            command.add_argument("--device", required=True, help="устройство из команды list")
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "list":
+            found = disks()
+            if not found:
+                print("Съёмных USB дисков не найдено.")
+            for disk in found:
+                print(f"{disk['path']} | {disk['name']} | {disk['size']} байт | {disk['content']}")
+        elif args.action == "check":
+            verify(args.image, args.checksum, args.signature, args.allowed_signers, args.signer)
+            print("Подпись и SHA-256 совпали.")
+        else:
+            write_image(args.image, args.checksum, args.signature, args.allowed_signers,
+                        args.signer, args.device)
+        return 0
+    except (FlashError, OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as exc:
+        print(f"ОТКАЗ: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

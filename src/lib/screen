@@ -1,0 +1,16 @@
+#!/bin/bash
+# Экран Тропо: отдельный невидимый рабочий стол. Человек видит его в мониторе Следопыта, а его мышь и окна сюда не попадают.
+# screen          поднять, зовёт служба tropo-screen: она же создаёт и убирает папку tropo-desk
+# screen inside   то, что работает на этом экране
+dir=${RUNTIME_DIRECTORY:?}
+if [[ ${1:-} == inside ]]; then
+    printf '%s\n' "$DBUS_SESSION_BUS_ADDRESS" "${DISPLAY:-}" >"$dir/bus"
+    export QT_QPA_PLATFORM=wayland QT_NO_XDG_DESKTOP_PORTAL=1 QT_FORCE_STDERR_LOGGING=1
+    exec qml6 /usr/share/tropo/screen/eye.qml 2>"$dir/eye"
+fi
+printf '[Windows]\nPlacement=Maximizing\nBorderlessMaximizedWindows=true\n' >"$dir/kwinrc"
+unset WAYLAND_DISPLAY DISPLAY
+# Проверку прав выключаем только у этого KWin: на его экране нет ничего, кроме того, что открыл сам Тропо.
+export XDG_CONFIG_HOME=$dir KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
+exec dbus-run-session kwin_wayland --virtual --width 1024 --height 640 --no-lockscreen --xwayland \
+    --socket tropo-screen --exit-with-session "$0 inside"

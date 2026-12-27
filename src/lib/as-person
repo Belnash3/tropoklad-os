@@ -1,0 +1,9 @@
+#!/bin/bash
+# Выполнить команду в сеансе человека за компьютером: тема, значки, обои.
+# Зовёт Codex, который работает от root и домашних папок не видит.
+person=${TROPO_PERSON:-}
+[[ $person ]] || person=$(loginctl list-sessions --json=short | python3 -c '
+import json, sys
+print(next((s["user"] for s in json.load(sys.stdin) if s.get("seat") and s.get("uid", 0) >= 1000), ""))')
+[[ $person && $# -gt 0 ]] || { echo "as-person: некому или нечего выполнять" >&2; exit 1; }
+exec systemd-run --user --machine="$person@.host" --quiet --pipe --wait --collect --description="Тропо в сеансе человека" "$@"

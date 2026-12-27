@@ -1,0 +1,9 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [{ "Name": "Тропоклад OS" }],
+        "Description": "Горы, мятные значки, панель сверху",
+        "Id": "org.tropoklad.desktop",
+        "Name": "Тропоклад"
+    }
+}

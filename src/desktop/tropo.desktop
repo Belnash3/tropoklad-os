@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Тропо
+Comment=Как дела у системы, починить и вернуть как было
+Exec=/usr/lib/tropo/window
+Icon=tropo
+Categories=System;
+Keywords=агент;нейросеть;помощник;

@@ -1,0 +1,131 @@
+#!/bin/bash
+# Окна «Тропо» и «Знакомство»: рисует QML, а систему меняет команда tropo через pkexec.
+# window                открыть окно
+# window welcome        открыть знакомство с системой
+# window open [ОКНО…]   открыть окно и сразу вернуться: оно переживёт того, кто его открыл
+# window start КОМАНДА… запустить tropo с правами, разговор идёт через файлы в личной папке человека; код 1: занято
+# window plain КОМАНДА… то же, но без прав: пароль команда спросит сама и только за то, что без него не прочитать
+# window read           всё, что агент сказал к этому часу; пусто, если разговора не было
+# window said           просьба, сказанная голосом; отдаёт один раз
+# window answer да|нет
+# window terminal КОМАНДА… то же, что start, но в видимом терминале
+# Текст просьбы и ключи идут файлом key-ЧИСЛО-ЧИСЛО перед командой: в командах их видно всем, и они остаются в журнале.
+# Окно можно закрыть посреди работы: агент продолжит, а новое окно подхватит разговор.
+umask 077
+dir=${XDG_RUNTIME_DIR:?}/tropo-window
+mkdir -p "$dir"
+# Окно этого вида уже открыто: поднять его. KWin ищем по номеру процесса, заголовки бывают одинаковые.
+raise() { # raise ВИД ЗАГОЛОВОК
+    local pid id kwin=(busctl --user --json=short call org.kde.KWin)
+    pid=$(cat "$dir/$1.pid" 2>/dev/null)
+    [[ $pid =~ ^[0-9]+$ ]] && grep -qz 'tropo/window' "/proc/$pid/cmdline" 2>/dev/null || return 1
+    for _ in {1..10}; do                        # второй щелчок бывает раньше, чем первое окно нарисовалось
+        while read -r id; do
+            [[ $("${kwin[@]}" /KWin org.kde.KWin getWindowInfo s "$id" 2>/dev/null) =~ \"pid\":\{[^}]*\"data\":$pid\} ]] || continue
+            "${kwin[@]}" /WindowsRunner org.kde.krunner1 Run ss "0_$id" "" &>/dev/null && return 0
+        done < <("${kwin[@]}" /WindowsRunner org.kde.krunner1 Match s "$2" 2>/dev/null | grep -oE '\{[0-9a-f-]{36}\}' | sort -u)
+        sleep 0.2
+    done
+    return 1
+}
+case ${1:-} in
+move-read|move-stop)
+    [[ $2 =~ ^[0-9]{1,30}$ ]] || exit 1
+    if [[ $1 == move-stop ]]; then
+        touch "$dir/move-$2.stop"
+    else
+        tail -n 1 "$dir/move-$2" 2>/dev/null
+    fi
+    ;;
+start|plain)
+    mode=$1
+    shift
+    input=legacy
+    if [[ $1 =~ ^key-[0-9]+-[0-9]+$ ]]; then
+        # Открываем только файл этого окна и сразу убираем имя, даже если дальше окажется занято.
+        exec 4<"$dir/$1" || exit 1
+        rm -f "$dir/$1" || exit 1
+        shift
+        input="file"
+    fi
+    exec 9>"$dir/lock"
+    flock -n 9 || { rm -f "${dir:?}/key" "$dir/request"; exit 1; }      # прошлый разговор ещё идёт
+    [[ -p $dir/in ]] || mkfifo -m600 "$dir/in"
+    : > "$dir/out"
+    TROPO_PLAIN=$mode setsid "$0" talk "$input" "$@" </dev/null &>/dev/null &
+    ;;
+talk)
+    input=$2
+    shift 2
+    # Канал открыт и на чтение, и на запись, поэтому не закрывается между ответами.
+    exec 3<>"$dir/in"
+    while read -rt 0.01 -u 3; do :; done        # ответы, которых прошлый разговор не дождался
+    if [[ $1 == crew && $2 == --lines ]]; then
+        exec 3<"$dir/request" || exit 1
+        rm -f "$dir/request"
+    elif [[ $input == file ]]; then
+        cat <&4 >&3 || exit 1
+        exec 4<&-
+    elif [[ -f $dir/key ]]; then                  # ключ из окна: отдаём и сразу стираем
+        cat "$dir/key" >&3
+        rm -f "${dir:?}/key"
+    fi
+    if [[ ${TROPO_PLAIN:-} == plain ]]; then       # без прав: пароль команда спросит сама, только за журнал служб
+        /usr/bin/tropo "$@" <&3 >>"$dir/out" 2>"$dir/err"
+    else
+        pkexec /usr/bin/tropo "$@" <&3 >>"$dir/out" 2>"$dir/err"
+    fi
+    code=$?
+    ((code)) && { tail -n 3 "$dir/err"; echo "{\"fail\": $code}"; } >>"$dir/out"
+    echo '{"over": true}' >>"$dir/out"
+    ;;
+read)
+    exec 9>"$dir/lock"
+    flock -n 9 && alone=1
+    cat "$dir/out" 2>/dev/null
+    [[ $alone && -s $dir/out ]] && echo '{"over": true}'
+    true
+    ;;
+said)                                           # имя забираем сразу: окон может быть два, а просьба одна
+    mv "$dir/said" "$dir/said.$$" 2>/dev/null && cat "$dir/said.$$" && rm -f "$dir/said.$$"
+    true
+    ;;
+terminal)                                       # сервис пускает только обычный Codex: показываем его в терминале
+    shift
+    if [[ $1 =~ ^key-[0-9]+-[0-9]+$ ]]; then exec konsole --hide-menubar -e "$0" request "$@"; fi
+    exec konsole --hide-menubar -e pkexec /usr/bin/tropo "$@"
+    ;;
+request)                                        # просьба лежит в файле: pkexec пишет команду в журнал, даже если человек передумал
+    file=$dir/$2
+    shift 2
+    trap 'rm -f "$file"' EXIT                   # и когда закрыли терминал, не ответив про пароль
+    pkexec /usr/bin/tropo "$@" --request-file "$file"
+    ;;
+open)                                           # «Знакомство» из автозапуска это служба: закроется, и systemd убьёт всё, что она открыла
+    # ExitType=cgroup: закрыли окно посреди работы, а разговор с агентом живёт дальше. Из меню Plasma открывает так же.
+    shift
+    systemd-run --user --quiet --collect -p ExitType=cgroup -p ManagedOOMPreference=omit "$0" "$@" 2>/dev/null || setsid -f "$0" "$@" &>/dev/null
+    ;;
+answer) [[ -p $dir/in ]] && printf '%s\n' "$2" 1<>"$dir/in" ;;
+*)
+    export QT_QUICK_CONTROLS_STYLE=org.kde.desktop QML_XHR_ALLOW_FILE_WRITE=1
+    # Без этого в заголовке окна стоит значок Qt, а не наш из ярлыка.
+    export QT_WAYLAND_DISABLED_INTERFACES=xdg_toplevel_icon_manager_v1
+    if [[ $1 == find ]]; then
+        if [[ ! -r /usr/share/tropo/window/KeyForm.qml ]] || ! command -v qml6 >/dev/null; then
+            exec konsole --hold -e tropo keys add --find "$2"
+        fi
+        form=$(tropo finds --form "$2") || exec konsole --hold -e tropo keys add --find "$2"
+        set -- main --find "$form"
+    fi
+    # С просьбой голосом или с формой ключа окно нужно новое: старое их не прочтёт.
+    if [[ $# -le 1 && ! -e $dir/said ]]; then
+        case ${1:-main} in main) title=Тропо ;; welcome) title=Знакомство ;; *) title= ;; esac
+        if [[ $title ]]; then
+            raise "${1:-main}" "$title" && exit
+            echo $$ > "$dir/${1:-main}.pid"
+        fi
+    fi
+    exec qml6 -a widget "/usr/share/tropo/window/${1:-main}.qml" -- "${@:2}" "$dir"
+    ;;
+esac

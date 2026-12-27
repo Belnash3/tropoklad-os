@@ -1,0 +1,19 @@
+# Модель речи для «зажал клавишу, сказал, отпустил». Отдельно от Тропо, чтобы его обновления её не тянули.
+# Это Whisper small от OpenAI, сжатая авторами whisper.cpp. Русскую речь разбирает лучше базовой и Vosk, замер в docs/HOW.md.
+
+pkgname=tropoklad-voice
+pkgver=1
+pkgrel=1
+pkgdesc="Модель речи для Тропоклад OS: разбирает голос на этом компьютере"
+arch=(any)
+url="https://huggingface.co/ggerganov/whisper.cpp"
+license=(MIT)
+depends=(whisper-cpp)
+_commit=5359861c739e955e79d9a303bcbc70fb988958b1
+source=("tropo-voice-$pkgver.bin::$url/resolve/$_commit/ggml-small-q5_1.bin" LICENSE)
+sha256sums=(ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb SKIP)
+
+package() {
+    install -Dm644 "tropo-voice-$pkgver.bin" "$pkgdir/usr/share/tropo-voice/model.bin"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

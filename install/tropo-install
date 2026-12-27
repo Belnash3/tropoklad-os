@@ -1,0 +1,245 @@
+#!/bin/bash
+# Установка на диск. Один диск целиком: загрузчик, система на btrfs со снимками, агент.
+#
+#   tropo-install                    спросит всё по-русски
+#   tropo-install --check            только проверка без записи
+#   tropo-install --answers файл     ответы строками ключ=значение, без вопросов
+#                                    disk user password host tz desktop mode
+set -Eeuo pipefail
+
+# shellcheck source=/dev/null
+. /usr/share/tropo-install/brand
+readonly HERE=/usr/share/tropo-install MNT=/mnt
+b=$'\e[1m' y=$'\e[33m' r=$'\e[31m' g=$'\e[92m' n=$'\e[0m'
+
+die() { echo "${r}$*${n}" >&2; exit 1; }
+step() { echo; echo "${g}==>${n} ${b}$*${n}"; }
+trap 'echo "${r}Не вышло на строке $LINENO: $BASH_COMMAND. Диск можно ставить заново, запусти tropo-install ещё раз.${n}" >&2' ERR
+
+declare -A A=([disk]="" [user]="" [password]="" [host]=tropoklad [tz]=Europe/Moscow [desktop]=yes [mode]=auto)
+ask_all=yes
+live() { python3 -IB "$HERE/live.py" "$@"; }
+if [[ ${1-} == --check ]]; then
+    exec python3 -IB "$HERE/live.py" check
+elif [[ ${1-} == --answers ]]; then
+    ask_all=no
+    while IFS='=' read -r k v; do
+        [[ -z $k || $k == \#* ]] && continue
+        [[ -v A[$k] ]] || die "В файле ответов лишнее: $k"
+        A[$k]=$v
+    done < "${2:?нужен файл ответов}"
+elif [[ $# -gt 0 ]]; then
+    sed -n '2,7s/^# \?//p' "$0"; exit 0
+fi
+
+declare -A WHY=(
+    [disk]="Напиши имя диска из списка выше, например sda, vda или nvme0n1."
+    [user]="Подойдут маленькие латинские буквы, цифры, - и _. Первой буква. Например: vasya."
+    [host]="Подойдут латинские буквы, цифры и дефис внутри. Например: tropoklad."
+    [tz]="Нужны область и город через косую черту: Europe/Moscow, Asia/Almaty, Asia/Novosibirsk.")
+ask() { # ask ключ вопрос [проверка]
+    local v
+    while :; do
+        read -rp "$2${A[$1]:+ [${A[$1]}]}: " v
+        v=${v:-${A[$1]}}
+        if [[ -n $v ]] && { [[ $# -lt 3 ]] || "$3" "$v"; }; then A[$1]=$v; return; fi
+        echo "${y}  Так не получится. ${WHY[$1]-Попробуй ещё раз.}${n}"
+    done
+}
+yes_no() { # yes_no ключ вопрос
+    # Раскладка здесь латинская: клавиша «Н» даёт y, то есть согласие. Поэтому буквы называем латинские, чужое переспрашиваем.
+    local v
+    while :; do
+        read -rp "$2? y - да, n - нет, Enter - $([[ ${A[$1]} == yes ]] && echo да || echo нет): " v
+        case ${v,,} in y|yes|д|да) A[$1]=yes ;; n|no|н|нет) A[$1]=no ;; '') ;; *) echo "${y}  Нажми y или n.${n}"; continue ;; esac
+        return
+    done
+}
+
+ok_user() { [[ $1 =~ ^[a-z][a-z0-9_-]{0,30}$ && $1 != root ]] && ! getent passwd "$1" >/dev/null; }
+ok_host() { [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; }
+ok_tz() { [[ $1 =~ ^[A-Za-z0-9_+/-]+$ && -f /usr/share/zoneinfo/$1 ]]; }
+disks() { live disks; }
+ok_disk() { grep -qxF -- "$1" <<<"$(disks)"; }
+
+[[ $EUID == 0 ]] || die "Запусти от root."
+[[ -d /run/archiso ]] || die "Установщик работает только с загрузочной флешки $BRAND."
+
+# ---------- вопросы ----------
+if [[ $ask_all == yes ]]; then
+    clear
+    echo "${g}$(<"$HERE/banner.txt")${n}"; echo
+    echo "${b}$BRAND${n}: установка на диск"
+    echo
+    echo "Система займёт ${b}весь диск целиком${n}. Рядом с Windows или другим Linux пока не ставится."
+    echo "Первый раз лучше попробовать в виртуальной машине."
+    echo
+    live wifi       # раньше проверки: без кабеля интернета до выбора сети нет
+    live report || {
+        [[ $? == 2 ]] || die "Проверка не завершилась. Диск не тронут."
+        A[proceed]=no
+        yes_no proceed "Есть проблемы с пометкой 'не заработает'. Всё равно продолжить"
+        [[ ${A[proceed]} == yes ]] || die "Отменил, диск не тронут."
+    }
+    [[ -n $(disks) ]] || die "Не нашёл диска хотя бы на 20 ГБ."
+    while read -r d; do lsblk -dno NAME,SIZE,MODEL "/dev/$d"; done < <(disks)
+    echo
+    A[disk]=$(disks | head -1)
+    ask disk "На какой диск ставить" ok_disk
+    ask user "Имя пользователя латиницей" ok_user
+    while :; do
+        read -rsp "Пароль (на экране он не появится, так и надо): " "A[password]"; echo
+        read -rsp "Ещё раз: " p2; echo
+        [[ -n ${A[password]} && ${A[password]} == "$p2" && ${A[password]} != *:* ]] && break
+        echo "${y}  Пароли разные, пустые или с двоеточием.${n}"
+    done
+    ask host "Имя компьютера" ok_host
+    ask tz "Часовой пояс, например Asia/Yekaterinburg" ok_tz
+    yes_no desktop "Поставить рабочий стол KDE Plasma"
+    echo
+    echo "Агент раз в день обходит систему. Он может сам чинить поломки и ставить приколюшки:"
+    echo "перед каждым изменением снимок, неудачное он сам возвращает назад."
+    auto=yes; [[ ${A[mode]} == auto ]] || auto=no
+    A[auto]=$auto; yes_no auto "Разрешить агенту чинить самому"
+    [[ ${A[auto]} == yes ]] && A[mode]=auto || A[mode]=ask
+    echo
+    lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "/dev/${A[disk]}"
+    live contents "${A[disk]}"
+    echo "${r}${b}Всё на /dev/${A[disk]} сотрётся без возврата.${n}"
+    read -rp "Чтобы продолжить, напиши имя диска (${A[disk]}): " sure
+    [[ $sure == "${A[disk]}" ]] || die "Отменил, диск не тронут."
+fi
+ok_disk "${A[disk]}" || die "Диск ${A[disk]:-не указан} не подходит."
+ok_user "${A[user]}" || die "Имя пользователя не подходит."
+[[ -n ${A[password]} ]] || die "Нет пароля."
+if ! ok_host "${A[host]}" || ! ok_tz "${A[tz]}"; then die "Имя компьютера или часовой пояс не подходят."; fi
+[[ ${A[mode]} =~ ^(auto|ask|off)$ && ${A[desktop]} =~ ^(yes|no)$ ]] || die "mode: auto, ask или off; desktop: yes или no."
+
+exec > >(tee /var/log/tropo-install.log) 2>&1
+
+# ---------- сеть ----------
+step "Проверяю интернет, это до минуты"
+for i in {1..30}; do
+    curl -fsS -m 10 -o /dev/null https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db.sig 2>/dev/null ||
+        curl -fsS -m 10 -o /dev/null -I https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db 2>/dev/null && break
+    [[ $i == 30 ]] && die "Интернета нет, диск не тронут. Проверь кабель или выбери Wi-Fi при повторном запуске: tropo-install"
+    sleep 2
+done
+systemctl start pacman-init.service
+
+# ---------- железо ----------
+step "Смотрю железо"
+uefi=no; [[ -d /sys/firmware/efi/efivars ]] && uefi=yes
+pkgs=(base linux linux-firmware sof-firmware btrfs-progs dosfstools grub efibootmgr grub-btrfs inotify-tools snapper
+    snap-pac networkmanager sudo nano less man-db terminus-font bash-completion ollama tropoklad)
+case $(LC_ALL=C lscpu) in *GenuineIntel*) pkgs+=(intel-ucode) ;; *AuthenticAMD*) pkgs+=(amd-ucode) ;; esac
+gpu=$(lspci -nn | grep -E '\[03[0-9a-f]{2}\]' || true)
+echo "${gpu:-видеокарты не видно}"
+while read -r id; do
+    # Открытый драйвер NVIDIA умеет карты начиная с Turing (GTX 16, RTX 20): номера от 1e00.
+    (( 16#$id >= 16#1e00 )) && pkgs+=(nvidia-open nvidia-utils ollama-cuda) && break
+done < <(grep -oP '\[10de:\K[0-9a-f]{4}' <<<"$gpu" || true)
+[[ $gpu == *'[1002:'* ]] && pkgs+=(vulkan-radeon ollama-vulkan)
+[[ $gpu == *'[8086:'* ]] && pkgs+=(vulkan-intel ollama-vulkan intel-media-driver)
+if [[ ${A[desktop]} == yes ]]; then
+    mapfile -t more < <(grep -vE '^\s*(#|$)' "$HERE/desktop.packages")
+    pkgs+=("${more[@]}")
+fi
+
+# ---------- диск ----------
+step "Размечаю /dev/${A[disk]}"
+D=/dev/${A[disk]}
+P=$D; [[ $D =~ [0-9]$ ]] && P=${D}p
+umount -R $MNT 2>/dev/null || true
+wipefs -af "$D"
+sgdisk --zap-all "$D"
+sgdisk -n1:0:+1M -t1:ef02 -c1:bios -n2:0:+512M -t2:ef00 -c2:efi -n3:0:0 -t3:8304 -c3:"$BRAND_ID" "$D"
+partprobe "$D"; udevadm settle
+mkfs.fat -F32 -n EFI "${P}2"
+mkfs.btrfs -fL "$BRAND_ID" "${P}3"
+
+mount "${P}3" $MNT
+for v in @ @home @snapshots @log @pkg @models @tropo; do btrfs subvolume create "$MNT/$v"; done
+umount $MNT
+sub() { mount --mkdir -o "noatime,compress=zstd:1,subvol=$1" "${P}3" "$MNT$2"; }
+sub @ /
+sub @home /home
+sub @snapshots /.snapshots
+sub @log /var/log
+sub @pkg /var/cache/pacman/pkg
+sub @models /var/lib/ollama
+sub @tropo /var/lib/tropo
+chmod 750 $MNT/.snapshots
+mount --mkdir "${P}2" $MNT/efi
+
+# ---------- пакеты ----------
+step "Скачиваю и ставлю систему"
+if [[ ${A[desktop]} == yes ]]; then echo "Скачать надо около 2 ГБ: при 50 Мбит/с это примерно 6 минут, при 10 Мбит/с полчаса."; fi
+echo "Дальше побежит длинный список на английском, это нормально. В конце будет слово «Готово»."
+mkdir -p $MNT/etc/mkinitcpio.conf.d
+# grub-btrfs-overlayfs нужен, чтобы зайти в снимок из меню загрузки. Он работает только с udev.
+echo 'HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block filesystems fsck grub-btrfs-overlayfs)' \
+    > $MNT/etc/mkinitcpio.conf.d/tropo.conf
+printf 'KEYMAP=ruwin_alt_sh-UTF-8\nFONT=LatGrkCyr-12x22\n' > $MNT/etc/vconsole.conf
+pacstrap -K -C "$HERE/pacman.conf" $MNT "${pkgs[@]}"
+
+# ---------- настройка ----------
+step "Настраиваю"
+sys() { arch-chroot $MNT "$@"; }
+genfstab -U $MNT | sed -E 's/,?subvolid=[0-9]+//' >> $MNT/etc/fstab
+sed -i -E 's/^#(ru_RU|en_US)\.UTF-8/\1.UTF-8/' $MNT/etc/locale.gen
+echo LANG=ru_RU.UTF-8 > $MNT/etc/locale.conf
+sys locale-gen
+sys ln -sf "/usr/share/zoneinfo/${A[tz]}" /etc/localtime
+sys hwclock --systohc || true
+echo "${A[host]}" > $MNT/etc/hostname
+sed -i 's/^#Color/Color/' $MNT/etc/pacman.conf
+install -Dm440 /dev/stdin $MNT/etc/sudoers.d/10-wheel <<<'%wheel ALL=(ALL:ALL) ALL'
+printf '\n[[ -r /usr/share/tropo/bashrc ]] && . /usr/share/tropo/bashrc\n' >> $MNT/etc/skel/.bashrc
+if [[ ${A[desktop]} == yes ]]; then
+    install -Dm644 "$HERE/kxkbrc" $MNT/etc/skel/.config/kxkbrc
+fi
+sys useradd -m -G wheel -s /bin/bash "${A[user]}"
+printf '%s:%s\n' "${A[user]}" "${A[password]}" | sys chpasswd
+sys passwd -l root
+sys sed -i "s/^mode = .*/mode = \"${A[mode]}\"            # auto: чинит сам, ask: только предлагает, off: выключен/" /etc/tropo/agent.toml
+
+sed -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^EMPTY_PRE_POST_CLEANUP=.*/EMPTY_PRE_POST_CLEANUP="no"/' \
+    $MNT/usr/share/snapper/config-templates/default > $MNT/etc/snapper/configs/root
+chmod 640 $MNT/etc/snapper/configs/root
+sed -i 's/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS="root"/' $MNT/etc/conf.d/snapper
+echo 'GRUB_BTRFS_TITLE_FORMAT=("date" "snapshot" "description")' >> $MNT/etc/default/grub-btrfs/config
+
+units=(NetworkManager systemd-timesyncd ollama tropo-setup grub-btrfsd tropo-crew.service tropo-crew.path tropo-night.timer tropo-daily.timer tropo-finds.timer
+    snapper-cleanup.timer fstrim.timer)
+[[ ${A[desktop]} == yes ]] && units+=(plasmalogin bluetooth cups.socket)
+if [[ $ask_all == yes ]]; then live transfer || echo "Wi-Fi не перенёсся. После установки подключись к сети заново."; fi
+sys systemctl enable "${units[@]}"
+
+# ---------- загрузчик ----------
+step "Ставлю загрузчик"
+sed -i -e "s/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR=\"$BRAND_LATIN\"/" -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=3/' $MNT/etc/default/grub
+cat >> $MNT/etc/default/grub <<END
+
+# $BRAND
+GRUB_BACKGROUND="/usr/share/tropo/grub.png"
+GRUB_COLOR_NORMAL="light-green/black"
+GRUB_COLOR_HIGHLIGHT="black/light-green"
+# Иначе в меню попадает всё, что знает прошивка: дисковод, её оболочка и мы сами второй раз.
+GRUB_DISABLE_BOOTNEXT="true"
+END
+printf '\n# %s\nGRUB_BTRFS_SUBMENUNAME="%s snapshots"\nGRUB_BTRFS_LIMIT="20"\n' "$BRAND" "$BRAND_LATIN" >> $MNT/etc/default/grub-btrfs/config
+sys grub-install --target=i386-pc "$D"
+[[ $uefi == yes ]] && sys grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id="$BRAND_ID"
+sys grub-install --target=x86_64-efi --efi-directory=/efi --removable --no-nvram
+# Меню пишем дважды: в первом снимке оно должно уже быть, а в самом меню должен быть первый снимок.
+sys grub-mkconfig -o /boot/grub/grub.cfg
+sys snapper --no-dbus -c root create --description "clean install" --userdata important=yes
+sys grub-mkconfig -o /boot/grub/grub.cfg
+
+step "Готово"
+cp /var/log/tropo-install.log $MNT/var/log/ || true
+sync
+umount -R $MNT
+echo "Вытащи флешку, а в виртуальной машине отключи образ. Потом перезагрузись: ${b}reboot${n}"
+echo "Начать: ${b}tropo${n}. Местную нейросеть агент скачает, только если скажешь"

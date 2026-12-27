@@ -1,0 +1,8 @@
+[Desktops]
+Number=4
+Rows=1
+
+[org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=tropoklad
+ButtonsOnRight=IAX

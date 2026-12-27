@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Дверь малыша без пароля, только для сидящего за компьютером. Хозяин ли он (группа wheel) и что ему можно, решает
+     src/tropo/malysh/root.py, а не тот, кто позвал. Гостю и ребёнку с обычной записью он отказывает.
+     Хочешь пароль и здесь: положи в /etc/polkit-1/rules.d правило для org.tropoklad.hand с polkit.Result.AUTH_ADMIN. -->
+<policyconfig>
+  <vendor>Tropoklad OS</vendor>
+  <action id="org.tropoklad.hand">
+    <description>Малыш Тропо ставит или удаляет программу, которую ты попросил</description>
+    <message>Малыш Тропо хочет выполнить твою просьбу</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/tropo/hand</annotate>
+  </action>
+</policyconfig>

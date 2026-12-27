@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "Windows and Tasks",
+        "Description": "Круглые кнопки для перехода между рабочими столами",
+        "Icon": "tropo",
+        "Id": "org.tropoklad.desktops",
+        "Name": "Рабочие столы"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

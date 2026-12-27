@@ -1,0 +1,6 @@
+title = "Красивая сводка о компьютере"
+why = "Команда fastfetch показывает железо и систему одной картинкой, удобно для скриншотов."
+
+[[step]]
+action = "install_package"
+package = "fastfetch"

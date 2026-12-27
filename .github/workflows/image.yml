@@ -1,0 +1,78 @@
+name: Образ
+# Час машинного времени, поэтому сам не запускается. Один раз перед слиянием, когда ветка сведена с main:
+#   gh workflow run image.yml --ref имя-ветки
+# Результат виден в запросе у последнего коммита. Черновик выпуска: то же самое с --ref main.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Сборка
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать в контейнере Arch
+        run: |
+          docker run --rm --privileged -v "$PWD:/repo" -v "$PWD/out:/out" archlinux/archlinux:latest bash -euc '
+            pacman -Syu --noconfirm --needed archiso base-devel python
+            /repo/iso/build.sh /out'
+      - uses: actions/cache/save@v4
+        with: { path: out, key: "iso-${{ github.run_id }}-${{ github.run_attempt }}" }
+
+  vm:
+    name: Проверка ${{ matrix.what }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: { what: [core, boot, brain, desktop] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: out, key: "iso-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - name: Место и QEMU
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL &
+          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          wait; df -h /
+      - run: sudo python3 tests/vm/vm.py ${{ matrix.what }} out/*.iso vm-out
+      - if: always()
+        run: sudo chown -R "$USER" vm-out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "vm-${{ matrix.what }}", path: vm-out, retention-days: 7 }
+
+  # Черновик видит только владелец. Опубликовать его может только человек, на странице Releases.
+  release:
+    name: Черновик выпуска
+    needs: vm
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: out, key: "iso-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true }
+      - name: Положить образ в черновик
+        run: |
+          tag=v$(sed -n 's/^pkgver=//p' pkg/PKGBUILD)
+          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = false ]; then
+            echo "Выпуск $tag уже опубликован. Для нового подними pkgver в pkg/PKGBUILD."; exit 0
+          fi
+          [ "$state" = true ] && gh release delete "$tag" --yes
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Тропоклад OS ${tag#v}" \
+            --notes-file docs/RELEASE.md out/*.iso out/*.sha256

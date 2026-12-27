@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Тропо
+Exec=/usr/lib/tropo/notify
+NoDisplay=true
+OnlyShowIn=KDE;

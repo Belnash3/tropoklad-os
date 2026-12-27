@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="90" viewBox="0 0 140 90">
+<!-- Фон панели: скруглённая плашка из девяти частей. mask-… та же форма для размытия под ней. -->
+<style id="current-color-scheme" type="text/css">.ColorScheme-Background{color:#04100a}</style>
+<path id="topleft" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M0 14A14 14 0 0 1 14 0V14Z"/>
+<path id="top" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M14 0H50V14H14Z"/>
+<path id="topright" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M50 0A14 14 0 0 1 64 14H50Z"/>
+<path id="left" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M0 14H14V50H0Z"/>
+<path id="center" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M14 14H50V50H14Z"/>
+<path id="right" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M50 14H64V50H50Z"/>
+<path id="bottomleft" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M0 50H14V64A14 14 0 0 1 0 50Z"/>
+<path id="bottom" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M14 50H50V64H14Z"/>
+<path id="bottomright" class="ColorScheme-Background" fill="currentColor" opacity=".86" d="M50 50H64A14 14 0 0 1 50 64Z"/>
+<g transform="translate(70)">
+<path id="mask-topleft" d="M0 14A14 14 0 0 1 14 0V14Z"/>
+<path id="mask-top" d="M14 0H50V14H14Z"/>
+<path id="mask-topright" d="M50 0A14 14 0 0 1 64 14H50Z"/>
+<path id="mask-left" d="M0 14H14V50H0Z"/>
+<path id="mask-center" d="M14 14H50V50H14Z"/>
+<path id="mask-right" d="M50 14H64V50H50Z"/>
+<path id="mask-bottomleft" d="M0 50H14V64A14 14 0 0 1 0 50Z"/>
+<path id="mask-bottom" d="M14 50H50V64H14Z"/>
+<path id="mask-bottomright" d="M50 50H64A14 14 0 0 1 50 64Z"/>
+</g>
+<rect id="hint-top-margin" x="0" y="74" width="4" height="3" fill="none"/>
+<rect id="hint-bottom-margin" x="12" y="74" width="4" height="3" fill="none"/>
+<rect id="hint-left-margin" x="24" y="74" width="8" height="4" fill="none"/>
+<rect id="hint-right-margin" x="36" y="74" width="8" height="4" fill="none"/>
+</svg>

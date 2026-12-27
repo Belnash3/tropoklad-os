@@ -1,0 +1,178 @@
+// Разговор окна с командой tropo: запуск с правами, ответы, ключи. Общий для «Тропо» и «Знакомства».
+import QtQuick
+import org.kde.plasma.plasma5support as P5
+
+Item {
+    id: talk
+
+    readonly property string helper: "/usr/lib/tropo/window"
+    readonly property string folder: Application.arguments[Application.arguments.length - 1]    // личная папка для разговора
+    property bool busy: false
+    property var live: []               // что агент говорит прямо сейчас
+    property string question: ""        // чего он ждёт от человека
+    property var selection: null
+    property int asked: 0               // на сколько вопросов уже ответили
+    property string result: ""
+    property bool failed: false
+    property string reportPath: ""   // куда сохранён последний отчёт, если его собирали из этого окна
+    signal over
+    signal crewRows(var rows)
+
+    function quote(text: string): string {
+        return "'" + text.replace(/'/g, "'\\''") + "'";
+    }
+
+    // Ключ или просьбу кладём в личную папку, а не в команду: команды видны всем программам.
+    function start(args: var, key: string) {
+        run("start", args, key);
+    }
+
+    // Без прав: пароль команда спросит сама и только за то, что иначе не прочитать. Так ходит отчёт:
+    // без пароля он всё равно собирается, просто без журнала служб.
+    function plain(args: var, key: string) {
+        run("plain", args, key);
+    }
+
+    function run(how: string, args: var, key: string) {
+        if (busy)
+            return;
+        busy = true;
+        live = [];
+        question = "";
+        asked = 0;
+        result = "";
+        // Два окна могут заполнять формы одновременно, ещё до захвата замка помощником.
+        const file = !key || args[0] === "crew" ? "" : name();
+        send(helper + " " + how + " " + (file ? file + " " : "") + args.map(quote).join(" "), file || "request", key);
+    }
+
+    // Обычный Codex в терминале. Просьба тоже файлом: команда с правами остаётся в журнале целиком.
+    function terminal(args: var, text: string) {
+        const file = text ? name() : "";
+        send(helper + " terminal " + (file ? file + " " : "") + args.map(quote).join(" "), file, text);
+    }
+
+    function name(): string {
+        return "key-" + Date.now() + "-" + Math.floor(Math.random() * 1e9);
+    }
+
+    function send(command: string, file: string, text: string) {
+        if (!text) {
+            shell.connectSource(command);
+            return;
+        }
+        const put = new XMLHttpRequest();
+        put.onreadystatechange = () => {
+            if (put.readyState === XMLHttpRequest.DONE)
+                shell.connectSource(command);
+        };
+        put.open("PUT", "file://" + folder + "/" + file);
+        put.send(text + "\n");
+    }
+
+    function connectCodex(url: string, model: string, key: string) {
+        const site = url.trim() || "https://api.openai.com/v1";
+        if (site.startsWith("http"))
+            start(["codex", "connect", "--lines", "--url", site, "--model", model.trim()], key.trim());
+        else                                // вдруг в поле адреса попал ключ: в команду его не пускаем
+            finish("Адрес сервиса должен начинаться с https://", true);
+    }
+
+    function choose(answer: string) {
+        asked += 1;
+        selection = null;
+        shell.connectSource(helper + " answer " + quote(answer));
+    }
+
+    function answer(yes: bool) {
+        asked += 1;
+        question = "";
+        shell.connectSource(helper + " answer " + (yes ? "да" : "нет"));
+    }
+
+    // Окно открыли, а прошлый разговор ещё идёт: подхватываем.
+    function join() {
+        shell.connectSource(helper + " read");
+    }
+
+    function finish(text: string, bad: bool) {
+        poll.stop();
+        busy = false;
+        question = "";
+        selection = null;
+        result = text;
+        failed = bad;
+        over();
+    }
+
+    function hear(out: string) {
+        const said = [], asks = [], plain = [];
+        let done = false, fail = 0, end = "";
+        for (const line of out.split("\n").filter(Boolean)) {
+            let e;
+            try {
+                e = JSON.parse(line);
+            } catch (x) {
+                plain.push(line);           // отмена и согласие отвечают обычным текстом
+                continue;
+            }
+            if (e.crew !== undefined)
+                crewRows(e.crew);
+            if (e.say !== undefined)
+                said.push(e.say);
+            if (Array.isArray(e.models))
+                asks.push(e);
+            if (e.ask !== undefined)
+                asks.push(e.ask);
+            if (e.confirmed)
+                asked = asks.length;
+            if (e.end !== undefined)
+                end = e.end;
+            if (e.fail !== undefined)
+                fail = e.fail;
+            if (e.over)
+                done = true;
+            if (e.report !== undefined)
+                talk.reportPath = e.report;
+        }
+        if (said.length !== live.length)
+            live = said;
+        const pending = !done && asks.length > asked ? asks[asks.length - 1] : "";
+        question = typeof pending === "string" ? pending : "";
+        if (pending && typeof pending === "object" && !selection) {
+            asked = asks.length - 1;
+            selection = pending;
+        }
+        if (done)
+            // 126 и 127: человек закрыл окно с паролем.
+            finish(fail === 126 || fail === 127 ? "Без пароля ничего не меняю." : end || plain.join("\n") || (fail ? "Не вышло." : "Готово."), fail !== 0);
+    }
+
+    P5.DataSource {
+        id: shell
+        engine: "executable"
+        onNewData: (source, data) => {
+            disconnectSource(source);
+            if (source.startsWith(talk.helper + " start ") || source.startsWith(talk.helper + " plain ")) {
+                if (data["exit code"] === 0)
+                    poll.start();
+                else
+                    talk.finish("Тропо занят другим делом. Закончит, попробуй ещё раз.", true);
+            } else if (source === talk.helper + " read") {
+                if (!talk.busy && data.stdout && !data.stdout.includes('{"over": true}')) {
+                    talk.busy = true;
+                    poll.start();
+                }
+                if (talk.busy || (!talk.result && data.stdout.includes("Проверяю обновления Arch…")))
+                    talk.hear(data.stdout);
+            }
+        }
+    }
+
+    Timer {
+        id: poll
+        interval: 700
+        repeat: true
+        onTriggered: shell.connectSource(talk.helper + " read")
+    }
+}

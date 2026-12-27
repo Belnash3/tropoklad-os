@@ -1,0 +1,17 @@
+[Unit]
+Description=Голос Тропо: микрофон открыт, только пока зажата клавиша
+PartOf=graphical-session.target
+After=graphical-session.target plasma-kglobalaccel.service
+ConditionPathExists=/usr/share/tropo-voice/model.bin
+
+[Service]
+# Напрямую, мимо остального tropo: служба живёт весь сеанс, и так она занимает на четверть меньше памяти.
+ExecStart=/usr/bin/python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/tropo/app'); from tropo.voice import Voice; Voice().run()"
+Restart=on-failure
+RestartSec=10
+# Звук и слова не должны оказаться на диске даже случайно: ни в подкачке, ни в отчёте о падении.
+MemorySwapMax=0
+LimitCORE=0
+MemoryMax=1500M
+OOMPolicy=continue
+TimeoutStopSec=5

@@ -1,0 +1,3 @@
+/var/lib/tropo-finds
+/var/lib/tropo-club
+/boot/grub/custom.cfg

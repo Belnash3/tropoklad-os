@@ -1,0 +1,17 @@
+[Unit]
+Description=Тропо: скачать нейросеть под этот компьютер, когда человек согласился
+Wants=network-online.target
+After=network-online.target ollama.service
+Requires=ollama.service
+ConditionPathExists=/var/lib/tropo/model-agreed
+ConditionPathExists=!/var/lib/tropo/model
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/tropo model auto --yes
+Restart=on-failure
+RestartSec=2min
+
+[Install]
+WantedBy=multi-user.target

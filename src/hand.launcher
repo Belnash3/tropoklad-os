@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+"""Права root для малыша: четыре действия, см. src/tropo/malysh/root.py."""
+import sys
+
+sys.path.insert(0, "/usr/lib/tropo/app")
+from tropo.malysh import root  # noqa: E402
+
+root.main()

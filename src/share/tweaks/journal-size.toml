@@ -1,0 +1,11 @@
+title = "Журналы не больше 500 МБ"
+why = "Без ограничения журналы за год съедают гигабайты."
+
+[[step]]
+action = "write_config"
+path = "/etc/systemd/journald.conf.d/50-size.conf"
+content = """
+[Journal]
+SystemMaxUse=500M
+"""
+unit = "systemd-journald.service"

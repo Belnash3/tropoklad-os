@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Что написано в окне с паролем. Действие polkit выбирает по первому слову команды. Права обычные: пароль каждый раз. -->
+<policyconfig>
+  <vendor>Tropoklad OS</vendor>
+  <action id="org.tropoklad.tropo.do">
+    <description>Тропо хочет выполнить твою просьбу</description>
+    <message>Тропо хочет выполнить твою просьбу</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">do</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.fix">
+    <description>Тропо хочет найти и починить поломку</description>
+    <message>Тропо хочет найти и починить поломку</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">fix</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.yes">
+    <description>Тропо хочет сделать то, что предложил</description>
+    <message>Тропо хочет сделать то, что предложил</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">yes</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.no">
+    <description>Тропо хочет убрать своё предложение</description>
+    <message>Тропо хочет убрать своё предложение</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">no</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.undo">
+    <description>Тропо хочет отменить изменения в системе</description>
+    <message>Тропо хочет отменить изменения в системе</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">undo</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.crew">
+    <description>Тропо хочет поменять поручения бригады</description>
+    <message>Тропо хочет поменять поручения бригады</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">crew</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.crew-more">
+    <description>Тропо хочет продолжить поручение</description>
+    <message>Тропо хочет продолжить поручение</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">crew-more</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.night-time">
+    <description>Тропо хочет поменять время ночной работы</description>
+    <message>Тропо хочет поменять время ночной работы</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">night-time</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.keys">
+    <description>Тропо хочет поменять ключи нейросетей</description>
+    <message>Тропо хочет поменять ключи нейросетей</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">keys</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.model">
+    <description>Тропо хочет скачать местную нейросеть</description>
+    <message>Тропо хочет скачать местную нейросеть</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">model</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.gate">
+    <description>Тропо хочет включить или выключить Кладовую для других программ</description>
+    <message>Тропо хочет включить или выключить Кладовую для других программ</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">gate</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.club">
+    <description>Тропо хочет настроить ленту клуба</description>
+    <message>Тропо хочет настроить ленту клуба</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">club</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.codex">
+    <description>Тропо хочет запустить или настроить Codex</description>
+    <message>Тропо хочет запустить или настроить Codex</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">codex</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.move">
+    <description>Тропо хочет открыть диск с Windows, только чтение</description>
+    <message>Тропо хочет открыть диск с Windows, только чтение</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">move</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.update">
+    <description>Тропо хочет проверить обновления. Поставит только с твоего согласия</description>
+    <message>Тропо хочет проверить обновления. Поставит только с твоего согласия</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">update</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.rollback">
+    <description>Тропо хочет вернуть всю систему к снимку</description>
+    <message>Тропо хочет вернуть всю систему к снимку</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">rollback</annotate>
+  </action>
+  <action id="org.tropoklad.tropo.report">
+    <description>Тропо хочет прочитать журнал служб для отчёта о поломке. Отчёт останется у тебя, никуда не отправится</description>
+    <message>Тропо хочет прочитать журнал служб для отчёта о поломке. Отчёт останется у тебя, никуда не отправится</message>
+    <defaults><allow_any>auth_admin</allow_any><allow_inactive>auth_admin</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/tropo</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">report</annotate>
+  </action>
+</policyconfig>

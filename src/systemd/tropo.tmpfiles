@@ -1,0 +1,4 @@
+d /var/lib/tropo 0755 root root -
+d /var/lib/tropo/keys 0700 root root -
+# zswap сжимает то, что идёт в подкачку. Подкачка у нас уже сжатая, второй раз незачем.
+w! /sys/module/zswap/parameters/enabled - - - - N

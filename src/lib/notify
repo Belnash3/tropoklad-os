@@ -1,0 +1,20 @@
+#!/bin/bash
+# Строка от агента всплывающим сообщением после входа в рабочий стол.
+if [[ $1 == --night ]]; then
+    # Ожидание нажатия остаётся в сеансе человека, бригада свободна.
+    exec systemd-run --user --quiet --collect --description="Сообщение Тропо" "$0" --report "$2"
+fi
+if [[ $1 == --report ]]; then
+    action=$(notify-send -a Тропо -A default=Открыть "Тропо" "$2")
+    if [[ $action == default ]]; then exec /usr/lib/tropo/window; fi
+    exit 0
+fi
+if [[ $# -eq 1 ]]; then exec notify-send -a Тропо "Тропо" "$1"; fi
+# «Гайды» из системы убраны. Со стола снимаем только нашу копию: правленную человеком сумма не узнает.
+old=$(xdg-user-dir DESKTOP)/tropo-guides.desktop
+if [[ -f $old && ! -L $old && $(sha256sum < "$old") == e6b7495932f23072e7c96c7d1023f93990382ea2e9b4befa537f7702d9284f26* ]]; then
+    rm -f "$old"
+fi
+sleep 20
+text=$(/usr/bin/tropo brief)
+[[ -z $text ]] || exec notify-send -a Тропо "Тропо" "$text"

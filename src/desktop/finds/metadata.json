@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "Online Services",
+        "Description": "Бесплатные нейросети, пробные периоды и раздачи",
+        "Icon": "tropo",
+        "Id": "org.tropoklad.finds",
+        "Name": "Находки"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

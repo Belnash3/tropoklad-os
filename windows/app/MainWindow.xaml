@@ -1,0 +1,62 @@
+<Window x:Class="Tropo.Share.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Поделиться мощностью" Icon="icon.ico"
+        Width="400" SizeToContent="Height" WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanMinimize" AllowsTransparency="True" Background="Transparent"
+        FontFamily="Segoe UI" FontSize="14" Foreground="{StaticResource Text}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        FocusManager.FocusedElement="{Binding ElementName=Power}">
+    <Border CornerRadius="16,16,10,10" Background="{StaticResource Back}" BorderBrush="{StaticResource Frame}" BorderThickness="1">
+        <DockPanel>
+            <!-- За верх окно перетаскивается -->
+            <DockPanel x:Name="Header" DockPanel.Dock="Top" Height="52" Background="Transparent" MouseLeftButtonDown="Header_Down">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                    <Button x:Name="Minimize" Style="{StaticResource WindowButton}" Tag="M0,0 H9" Click="Minimize_Click" TabIndex="4"
+                            ToolTip="Свернуть" AutomationProperties.Name="Свернуть" />
+                    <Button x:Name="CloseButton" Style="{StaticResource WindowButton}" Tag="M0,0 L8,8 M8,0 L0,8" Click="Close_Click" TabIndex="5"
+                            Background="{StaticResource CloseBack}" Foreground="{StaticResource CloseText}" Margin="8,0,0,0"
+                            ToolTip="Спрятать к часам" AutomationProperties.Name="Спрятать к часам" />
+                </StackPanel>
+                <TextBlock Text="Поделиться мощностью" FontWeight="SemiBold" VerticalAlignment="Center" Margin="24,0,0,0" />
+            </DockPanel>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,0,12">
+                <StackPanel>
+                    <ToggleButton x:Name="Power" Style="{StaticResource PowerButton}" TabIndex="1" Margin="0,14,0,18"
+                                  Checked="Power_Changed" Unchecked="Power_Changed"
+                                  AutomationProperties.Name="Делиться мощностью" AutomationProperties.HelpText="{Binding Text, ElementName=Note}" />
+                    <TextBlock x:Name="State" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="Note" Foreground="{StaticResource Dim}" TextWrapping="Wrap" TextAlignment="Center" Margin="32,6,32,20" />
+
+                    <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Frame}" BorderThickness="1" CornerRadius="16"
+                            Margin="16,0" Padding="16,12,16,14">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="ShareText" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Mint}" />
+                                <TextBlock Text="Сколько отдавать" />
+                            </DockPanel>
+                            <Slider x:Name="ShareSlider" Minimum="10" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                    SmallChange="5" LargeChange="10" IsMoveToPointEnabled="True" ValueChanged="Share_Changed" TabIndex="2"
+                                    AutomationProperties.Name="Сколько мощности отдавать, в процентах" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Frame}" BorderThickness="1" CornerRadius="16"
+                            Margin="16,10,16,4" Padding="16,12">
+                        <CheckBox x:Name="AutostartBox" Checked="Autostart_Changed" Unchecked="Autostart_Changed" TabIndex="3"
+                                  AutomationProperties.Name="Запускать вместе с Windows"
+                                  AutomationProperties.HelpText="Появится только значок у часов, раздача сама не включится">
+                            <StackPanel>
+                                <TextBlock Text="Запускать вместе с Windows" />
+                                <TextBlock Text="Только значок у часов, раздача сама не включится" FontSize="12"
+                                           Foreground="{StaticResource Dim}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </CheckBox>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

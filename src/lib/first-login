@@ -1,0 +1,12 @@
+#!/bin/bash
+# Первый вход в рабочий стол: ярлыки и окно знакомства. Второй раз не запускается.
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/tropo-first-login.desktop"
+xdg-user-dirs-update
+desk=$(xdg-user-dir DESKTOP)
+mkdir -p "$desk"
+# С правом на запуск Plasma открывает ярлык без вопроса, доверять ли ему.
+install -m755 -t "$desk" /usr/share/applications/tropo{,-catalog}.desktop
+# Стол раскладывает по дате: первым «Тропо», новые файлы человека встают в конец.
+touch -d '2 minutes ago' "$desk/tropo.desktop"
+touch -d '1 minute ago' "$desk/tropo-catalog.desktop"
+exec /usr/lib/tropo/window welcome

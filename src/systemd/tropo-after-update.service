@@ -1,0 +1,10 @@
+[Unit]
+Description=Тропо возвращает прерванное и проверяет систему после обновления Arch
+ConditionPathExists=|/var/lib/tropo/unfinished
+ConditionPathExists=|/var/lib/tropo/after-update
+
+[Service]
+# Не oneshot: иначе загрузка ждала бы проверку, а проверка конца загрузки.
+Type=exec
+ExecStart=/usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/tropo/app"); from tropo.upgrade import after_boot; after_boot()'
+RuntimeMaxSec=30min

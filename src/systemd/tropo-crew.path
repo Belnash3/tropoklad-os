@@ -1,0 +1,8 @@
+[Unit]
+Description=Тропо: новые поручения бригаде
+
+[Path]
+DirectoryNotEmpty=/var/lib/tropo/post/wake
+
+[Install]
+WantedBy=paths.target

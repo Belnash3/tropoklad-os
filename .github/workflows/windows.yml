@@ -1,0 +1,44 @@
+name: Windows
+on:
+  push:
+    branches: ["windows/**"]
+    paths: ["windows/**", "!windows/**.md", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", "!windows/**.md", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Программа под Windows
+    # Ветку windows/… уже проверил запуск по push, второй раз за тот же код не платим.
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'windows/')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать
+        run: dotnet build -c Release
+      - name: Проверки логики
+        run: tests/bin/Release/net48/Tests.exe
+      - name: Снять окно
+        run: |
+          $p = Start-Process app/bin/Release/net48/TropoShare.exe -ArgumentList '--snimok', "$PWD\okno.png" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Окно не снялось за минуту' }
+          if ($p.ExitCode -or -not (Test-Path okno.png)) { throw "Код выхода $($p.ExitCode), снимка нет" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TropoShare
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            windows/app/bin/Release/net48/TropoShare.exe
+            windows/okno.png

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Знакомство
+Comment=Что умеет система, твой компьютер и ключи
+Exec=/usr/lib/tropo/window welcome
+Icon=tropo
+Categories=System;
+Keywords=тропоклад;компьютер;ключ;первый запуск;

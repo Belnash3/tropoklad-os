@@ -1,0 +1,3 @@
+#!/bin/bash
+# После обновления: ключи Codex и клуба переезжают туда, куда не дотягиваются снимки, а списки из ранних сборок исчезают.
+exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/tropo/app"); from tropo.keys import migrate; migrate(); from tropo.club import adopt; adopt(); from tropo.finds import tidy; tidy()'

@@ -1,0 +1,9 @@
+work/
+out/
+*.iso
+*.qcow2
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+set/*.db*
+set/*.pem

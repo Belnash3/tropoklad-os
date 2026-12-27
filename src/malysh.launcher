@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+"""Малыш Тропо отвечает на вопрос из поля у своих рук. Зовёт его рамка на столе, см. src/tropo/malysh/talk.py."""
+import sys
+
+sys.path.insert(0, "/usr/lib/tropo/app")
+from tropo.malysh import talk  # noqa: E402
+
+talk.main()

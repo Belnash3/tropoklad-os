@@ -1,0 +1,9 @@
+[Trigger]
+Type = Package
+Operation = Upgrade
+Target = tropoklad
+
+[Action]
+Description = Проверка новых настроек Тропо...
+When = PostTransaction
+Exec = /usr/bin/systemctl start --no-block tropo-settings.service

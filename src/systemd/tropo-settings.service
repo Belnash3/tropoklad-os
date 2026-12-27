@@ -1,0 +1,8 @@
+[Unit]
+Description=Добавить новые настройки Тропо после обновления
+ConditionPathExistsGlob=/etc/tropo/*.pacnew
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/tropo/app"); from tropo.pacnew import merge; merge()'
+TimeoutStartSec=10min

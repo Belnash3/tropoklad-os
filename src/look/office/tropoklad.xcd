@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Фон вокруг листа в LibreOffice. Без этого он берёт цвет выделения и светится зелёным. -->
+<oor:data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <dependency file="main"/>
+  <oor:component-data oor:package="org.openoffice.Office" oor:name="UI">
+    <node oor:name="ColorScheme">
+      <node oor:name="ColorSchemes">
+        <node oor:name="COLOR_SCHEME_LIBREOFFICE_AUTOMATIC" oor:op="fuse">
+          <node oor:name="AppBackground">
+            <prop oor:name="Color"><value>530704</value></prop>
+          </node>
+        </node>
+      </node>
+    </node>
+  </oor:component-data>
+</oor:data>

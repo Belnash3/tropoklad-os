@@ -1,0 +1,52 @@
+# Рабочий стол KDE Plasma и самое нужное. Всё из репозиториев Arch.
+plasma-desktop
+archlinux-appstream-data
+plasma-login-manager
+plasma-nm
+plasma-pa
+plasma-systemmonitor
+kscreen
+powerdevil
+bluez
+bluedevil
+kde-gtk-config
+breeze-gtk
+xdg-desktop-portal-kde
+konsole
+dolphin
+kate
+ark
+spectacle
+firefox
+firefox-i18n-ru
+libnotify
+noto-fonts
+noto-fonts-emoji
+ttf-jetbrains-mono
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+xdg-user-dirs
+
+# На каждый день: фото, PDF, видео, калькулятор, архивы, переписка, документы, печать.
+gwenview
+kimageformats
+okular
+haruna
+kcalc
+7zip
+kdegraphics-thumbnailers
+ffmpegthumbs
+telegram-desktop
+libreoffice-fresh
+libreoffice-fresh-ru
+hunspell-ru
+cups
+print-manager
+system-config-printer
+# Голос: зажал Win+H, сказал, отпустил. Модель речи лежит в образе, whisper-cpp придёт с ней.
+tropoklad-voice
+# Распознавание текста на снимках экрана. Без этих строк pacman ставит первый язык по алфавиту, африкаанс.
+tesseract-data-rus
+tesseract-data-eng

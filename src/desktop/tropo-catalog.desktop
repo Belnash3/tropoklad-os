@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=НейроКаталог
+Comment=Нейросети, триалы и промокоды в одном месте
+Exec=xdg-open https://tropoklad.github.io/mini-app/
+Icon=tropo-catalog
+Categories=Network;
+Keywords=нейросети;триал;промокод;каталог;

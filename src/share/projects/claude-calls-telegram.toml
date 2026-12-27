@@ -1,0 +1,14 @@
+title = "Claude Code звонит тебе в Telegram"
+why = "Говоришь «позвони, когда закончишь», и агент звонит обычным звонком и разговаривает голосом."
+repo = "https://github.com/tropoklad/claude-calls-telegram"
+packages = ["git", "python", "pipewire-pulse", "libpulse"]
+build = [
+    "test -d .venv || python3 -m venv .venv",
+    ".venv/bin/pip install -r requirements.txt",
+    "test -f .env || install -m600 .env.example .env",
+]
+next = """
+Осталось два шага, они только твои:
+1. Впиши в файл .env ключи с my.telegram.org и кому звонить.
+2. Войди в Telegram: .venv/bin/python login.py
+Нужен Claude Code. Запускать его через claude.sh, как написано в README."""

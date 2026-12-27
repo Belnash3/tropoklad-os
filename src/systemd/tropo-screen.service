@@ -1,0 +1,13 @@
+[Unit]
+Description=Экран Тропо, его видно в мониторе на столе
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/tropo/screen
+RuntimeDirectory=tropo-desk
+RuntimeDirectoryMode=0700
+MemoryMax=1500M
+Nice=5
+TimeoutStopSec=5
+SuccessExitStatus=0 1 143

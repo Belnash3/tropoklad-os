@@ -1,0 +1,10 @@
+
+[Icons]
+Theme=Tropoklad
+
+[KDE]
+# Автосмена темы днём и ночью берёт эти две. Обе наши, поэтому вид от неё не слетает.
+DefaultDarkLookAndFeel=org.tropoklad.desktop
+DefaultLightLookAndFeel=org.tropoklad.desktop
+LookAndFeelPackage=org.tropoklad.desktop
+widgetStyle=Breeze

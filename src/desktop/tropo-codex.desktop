@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Codex
+Comment=Сильный мастер по твоему ключу. Всё, что он сделает, можно отменить
+Exec=/usr/lib/tropo/window terminal codex talk
+Icon=tropo-codex
+Categories=System;
+Keywords=агент;нейросеть;кодекс;

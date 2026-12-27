@@ -1,0 +1,28 @@
+[Icon Theme]
+Name=Тропоклад
+Comment=Мятные значки
+Inherits=breeze-dark,hicolor
+# Папки берут цвет из нашей цветовой схемы, иначе остаются синими.
+FollowsColorScheme=true
+Directories=apps,places,places-small
+
+[apps]
+Size=32
+MinSize=12
+MaxSize=512
+Type=Scalable
+Context=Applications
+
+[places]
+Size=64
+MinSize=32
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[places-small]
+Size=16
+MinSize=8
+MaxSize=31
+Type=Scalable
+Context=Places

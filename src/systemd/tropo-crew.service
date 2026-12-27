@@ -1,0 +1,25 @@
+[Unit]
+Description=Тропо: разобрать почту бригады
+Wants=network-online.target tropo-night.timer
+After=network-online.target ollama.service tropo-setup.service
+
+[Service]
+# Не oneshot: иначе загрузка системы ждала бы, пока бригада закончит.
+Type=exec
+ExecStart=/usr/bin/tropo crew-run
+RuntimeMaxSec=3h
+# 75: ключ отдыхает или нет интернета. Служба вернётся к делу сама, сначала через полторы минуты, потом реже.
+SuccessExitStatus=75
+RestartForceExitStatus=75
+# Упала сама бригада: тоже поднимаем, иначе поручения ждали бы перезагрузки.
+Restart=on-failure
+RestartSec=90
+RestartSteps=6
+RestartMaxDelaySec=30min
+# Команда съела всю память: ядро убирает её, а не окна человека. Бригада увидит отказ и продолжит.
+OOMPolicy=continue
+OOMScoreAdjust=300
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

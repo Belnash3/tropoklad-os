@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Знакомство с системой
+Exec=/usr/lib/tropo/first-login
+NoDisplay=true
+OnlyShowIn=KDE;

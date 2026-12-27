@@ -1,0 +1,8 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Тропоклад OS" }],
+        "Id": "tropoklad",
+        "Name": "Тропоклад"
+    },
+    "X-Plasma-API": "5.0"
+}

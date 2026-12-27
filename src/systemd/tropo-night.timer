@@ -1,0 +1,14 @@
+[Unit]
+Description=Тропо: проверить местный час ночной очереди
+# Нечего ждать, значит и просыпаться незачем: таймер включает отложенная просьба.
+ConditionPathExists=|/var/lib/tropo/post/night-pending
+ConditionPathExistsGlob=|/var/lib/tropo/post/night-????-??-??.json
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+Persistent=true
+WakeSystem=false
+
+[Install]
+WantedBy=timers.target

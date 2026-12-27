@@ -1,0 +1,3 @@
+u tropo-finds - "Лента находок Тропоклад OS" /var/lib/tropo-finds
+u tropo-club - "Лента клуба Тропоклад OS" /var/lib/tropo-club
+u tropo-gate - "Местный адрес Кладовой" /var/lib/tropo-gate

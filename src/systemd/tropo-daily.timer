@@ -1,0 +1,10 @@
+[Unit]
+Description=Тропо: обход раз в день
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

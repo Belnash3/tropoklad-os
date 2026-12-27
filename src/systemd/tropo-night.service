@@ -1,0 +1,12 @@
+[Unit]
+Description=Тропо: отложенные поручения и утренняя сводка
+After=tropo-setup.service
+ConditionPathExists=|/var/lib/tropo/post/night-pending
+ConditionPathExistsGlob=|/var/lib/tropo/post/night-????-??-??.json
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/tropo crew-run --night-only
+# Новый запрос после четырёх часов не начнётся, запас нужен, чтобы не оборвать установку на середине.
+RuntimeMaxSec=5h
+Nice=10

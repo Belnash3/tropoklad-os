@@ -1,0 +1,9 @@
+[Trigger]
+Type = Package
+Operation = Upgrade
+Target = tropoklad
+
+[Action]
+Description = Перенос ключей Codex и клуба...
+When = PostTransaction
+Exec = /usr/lib/tropo/migrate-keys

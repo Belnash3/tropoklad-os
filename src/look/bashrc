@@ -1,0 +1,6 @@
+# Зелёный терминал и строка от агента. Подключается из ~/.bashrc.
+PS1='\[\e[38;2;93;240;149m\]\w \$\[\e[0m\] '
+if [[ -z ${TROPO_BRIEF-} && -x /usr/bin/tropo ]]; then
+    export TROPO_BRIEF=1
+    /usr/bin/tropo brief 2>/dev/null
+fi

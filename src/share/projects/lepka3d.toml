@@ -1,0 +1,8 @@
+title = "3D-движок, с которым разговаривают"
+why = "Говоришь словами, что слепить, и получаешь персонажа с анимацией."
+repo = "https://github.com/tropoklad/lepka3d"
+packages = ["git", "rust", "ffmpeg", "libxkbcommon", "vulkan-icd-loader"]
+build = ["cargo install --locked --path crates/app --root ~/.local"]
+next = """
+Попробовать: lepka view examples/pelmen.lepka
+Своя сцена: lepka new кот, потом lepka view кот.lepka"""

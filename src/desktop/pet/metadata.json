@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "Fun and Games",
+        "Description": "Показывает, чем Тропо занят прямо сейчас",
+        "Icon": "tropo",
+        "Id": "org.tropoklad.pet",
+        "Name": "Тропо"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

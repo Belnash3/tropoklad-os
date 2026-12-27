@@ -1,0 +1,309 @@
+"""Местная диагностика. До выбора человеком или обходом только читаем."""
+
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import actions, engine, games, health, programs
+from .actions import ALL, Refused, describe
+from .base import TropoError, sh
+
+NM = "NetworkManager.service"
+OFF = {"disabled", "masked", "masked-runtime"}
+CARDS = Path("/proc/asound/cards")
+MENU = "Программы с окном лежат в меню приложений."
+SERVICES = {
+    "cups.service": ("cups", "печать"),
+    "bluetooth.service": ("bluez", "bluetooth"),
+    "systemd-timesyncd.service": ("systemd", "часы"),
+    "alsa-restore.service": ("alsa-utils", "звук"),
+    "pipewire.socket": ("pipewire", "звук"),
+    "pipewire-pulse.socket": ("pipewire-pulse", "звук"),
+    "wireplumber.service": ("wireplumber", "звук"),
+}
+
+
+def _name(unit):
+    known = actions.service(unit)
+    return f"{known} ({unit})" if known else unit
+
+
+NEED_KEY = "Для продолжения нужна доступная нейросеть или рабочий ключ."
+
+
+@dataclass(frozen=True)
+class Problem:
+    text: str
+    topic: str = ""
+    steps: tuple[engine.Step, ...] = ()
+    unit: str = ""
+    requested_only: bool = False
+
+    def describe(self):
+        return ", ".join(describe(*step) for step in self.steps)
+
+
+# «Поставь обои» и «установи время» не про программы. Со словом «программу» спора нет.
+_SETTING = re.compile(r"\b(?:обо[иея]|тем[ауы]\b|оформлен|заставк|громк|звук|пароль|язык|раскладк|"
+                      r"врем|дат[ау]\b|обновлен|драйвер|яркост|разрешени|масштаб|шрифт|вай|wi-?fi|интернет|сеть|принтер|видеокарт|таймер|напомин|снимок)")
+_PROGRAM = re.compile(r"\b(?:программ|приложени|пакет|утилит)")
+
+
+def _wanted(goal: str) -> str:
+    text = " ".join(goal.casefold().replace("ё", "е").split()).rstrip("!.")
+    request = re.fullmatch(r"(?:пожалуйста,? )?(?:поставь|установи|поставить|установить|install) ([\w@.+ -]{1,80})", text)
+    if not request or re.search(r"\b(?:и|а|или|не|потом)\b", request[1]):
+        return ""
+    return request[1] if _PROGRAM.search(request[1]) or not _SETTING.search(request[1]) else ""
+
+
+def absent(goal: str) -> str:
+    wanted = _wanted(goal)
+    return "В репозиториях Arch такой программы не нашёл." if wanted and programs.search(wanted) == [] else ""
+
+
+def unplugged() -> str:
+    """Связи нет совсем, ни провода, ни Wi-Fi. Это не поломка системы, но без этого ответа человек гадает."""
+    if sh("nmcli", "networking", "connectivity", errors=False).out.strip() != "none":
+        return ""
+    return "Компьютер не подключён к сети. Проверь кабель или выбери Wi-Fi: значок сети справа на верхней панели."
+
+
+def plain(goal: str, found) -> str:
+    """Причина снаружи системы: чинить нечего, а сказать надо. Нейросеть для этого не нужна."""
+    topic = _asked(goal)[2]
+    if any(p.topic == topic for p in found):
+        return ""
+    if topic == "сеть":
+        return unplugged()
+    if topic == "звук" and CARDS.exists() and "no soundcards" in CARDS.read_text():
+        return ("Звуковой карты система не видит, поэтому звуку неоткуда взяться. "
+                "В виртуальной машине включи звук в её настройках, на компьютере проверь, не выключен ли он в BIOS.")
+    return ""
+
+
+def installation(goal: str) -> Problem | None:
+    """Программа из каталога. Не нашлась или речь не о ней: None, просьба идёт обычной дорогой."""
+    wanted = _wanted(goal)
+    text = " ".join(goal.casefold().split()).rstrip("!.")
+    if (re.fullmatch(r"(?:мне )?(?:программу |пакет )?(?:стим|steam)", wanted)
+            or text in ("хочу играть", "настрой компьютер для игр")):
+        try:
+            packages, note = games.preview()
+        except (OSError, ValueError, TropoError) as error:
+            return Problem(f"Не вышло подготовить установку Steam. {error}")
+        if not packages:
+            return Problem(note)
+        steps = [("enable_multilib", {}), ("update_system", {})]
+        steps.extend(("install_game_package", {"package": name}) for name in packages)
+        return Problem(note, steps=tuple(steps))
+    hits = programs.search(wanted) if wanted else None
+    if not hits or (hits[0].rank > 3 and not _PROGRAM.search(wanted)):       # слово лишь мелькнуло в чужом описании
+        return None
+    exact = [hit for hit in hits if hit.rank == 0]
+    if len(exact) == 1:
+        hit = exact[0]
+        if sh("pacman", "-Q", hit.package, errors=False).ok:
+            return Problem(f"Уже стоит: {hit.name}. {MENU}")
+        if reason := unplugged():
+            return Problem(f"{hit.name} надо скачать, а интернета нет. {reason}")
+        return Problem(hit.line(), steps=(("install_package", {"package": hit.package}),))
+    return Problem("Точно такого названия нет, вот подходящие. Напиши «поставь» и имя из начала строки.\n"
+                   + "\n".join(hit.line() for hit in hits))
+
+
+def _network():
+    now, boot, _, net = actions.network_status()
+    steps, why = [], []
+    if boot in OFF:
+        steps.append(("enable_unit", {"unit": NM}))
+        why.append(f"служба {_name(NM)} не включена в автозапуск")
+    elif boot == "enabled" and now in ("inactive", "failed"):
+        route = sh("ip", "route", "show", "default")
+        if route.ok and not route.out.strip():
+            steps.append(("restart_unit", {"unit": NM}))
+            why.append(f"служба {_name(NM)} остановлена, выхода в интернет нет")
+    if net:
+        steps.append(("network_by_itself", {"net": net}))
+        why.append("подключение не поднимется само после перезагрузки")
+    if steps:
+        yield Problem(", ".join(why), "сеть", tuple(steps), NM, boot in OFF or bool(net))
+
+
+def _disabled():
+    for unit, (pkg, topic) in SERVICES.items():
+        if not sh("pacman", "-Q", pkg).ok:
+            continue
+        state = actions.enable_status(unit)
+        if unit == "cups.service" and state == "disabled":
+            socket = actions.enable_status("cups.socket")
+            if socket not in ("", "not-found"):
+                unit, state = "cups.socket", socket
+        if state in OFF:
+            reason = "выключена" if state == "disabled" else "заблокирована"
+            yield Problem(f"служба {_name(unit)} {reason}", topic, (("enable_unit", {"unit": unit}),), unit, True)
+
+
+_CONFIG = re.compile(r"syntax error|parse error|failed to parse|invalid (?:config|option|value)|error in config|"
+                     r"configuration error|bad config|ошибка (?:в настройк|синтаксиса)", re.I)
+
+
+def _failed(unit):
+    topic = "сеть" if unit == NM else SERVICES.get(unit, (None, unit))[1]
+    problem = Problem(f"упала служба {_name(unit)}", topic, unit=unit)
+    log = ALL["unit_log"].run({"unit": unit}).out
+    paths = {path for line in log.splitlines() if _CONFIG.search(line)
+             for path in re.findall(r"/etc/[\w./@-]+\w", line)}
+    if len(paths) != 1:
+        return problem
+    try:
+        args = ALL["restore_file"].check({"unit": unit, "path": paths.pop()})
+    except (Refused, OSError, ValueError):
+        return problem
+    return Problem(f"служба {_name(unit)} сообщает об ошибке в {args['path']}, в снимке есть другая версия",
+                   topic, (("restore_file", args),), unit)
+
+
+def _storage():
+    d = shutil.disk_usage("/")
+    if d.free < 5e9 or d.used / d.total > 0.92:
+        text = f"мало места, свободно {d.free / 1e9:.1f} ГБ"
+        if actions.cache_candidates():
+            yield Problem(text + ", в кэше есть старые пакеты", "место", (("clean_package_cache", {}),))
+        else:
+            yield Problem(text, "место")
+    result = sh("pacman", "-Qkq", timeout=300, errors=False)
+    if result.code in (0, 1):
+        packages = set()
+        for line in result.out.splitlines():
+            pkg, _, path = line.partition(" ")
+            if actions.PACKAGE.fullmatch(pkg) and path.startswith("/") and not actions.CLOSED.search(path):
+                packages.add(pkg)
+        for pkg in sorted(packages):
+            yield Problem(f"у пакета {pkg} пропали файлы", pkg, (("reinstall_package", {"package": pkg}),))
+
+
+def scan(goal: str = "") -> list[Problem]:
+    failed = [_failed(u) for u in health.failed_units() if actions.UNIT.fullmatch(u)]
+    found = list(_disabled())
+    for network in _network():
+        if network.requested_only or not any(p.unit == NM and p.steps for p in failed):
+            found.insert(0, network)
+    covered = {p.unit for p in found}
+    if "cups.socket" in covered:
+        covered.add("cups.service")
+    found.extend(p for p in failed if p.unit not in covered)
+    found.extend(_storage())
+    named = re.fullmatch(r"(?:почини|восстанови|исправь|проверь) пакет (\S+)", goal.strip().lower().rstrip("!."))
+    if named and actions.PACKAGE.fullmatch(named[1]) and not any(p.topic == named[1] for p in found):
+        pkg = named[1]
+        if actions.damaged_package(pkg):
+            found.append(Problem(f"у пакета {pkg} повреждены файлы", pkg, (("reinstall_package", {"package": pkg}),)))
+    return found
+
+
+_WORDS = {
+    "сеть": r"интернет(?:а|ом)?|сет[ьи]|wi-?fi|вай-?фай|networkmanager",
+    "печать": r"печать|печати|принтера?|cups",
+    "звук": r"звука?|аудио|pipewire",
+    "bluetooth": r"bluetooth|блюту[зс]",
+    "часы": r"часы|время|синхронизаци[яю] времени",
+    "место": r"мест[оа](?: на диске)?",
+}
+_REQUEST = re.compile(
+    r"(?:(?:почини|исправь|восстанови|наладь|включи|освободи|не работает|не запускается|не печатает|не слышно|нет|"
+    r"пропал[аои]?|мало|кончилось|закончилось|сломал[аои]?сь) )?"
+    r"(?:службу |пакет )?(.+?)(?: не работает| пропал[аои]?| не запускается| не подключается| не печатает|"
+    r" врут| отстают| спешат| сбились)?"
+    r"(?: после (?:включения|перезагрузки))?")
+
+
+def _asked(goal: str) -> tuple[str, str, str | None]:
+    """Просьба без вежливости, её главное слово и о чём она. Не разобрали: слово пустое."""
+    text = " ".join(goal.lower().split()).rstrip("!.")
+    text = re.sub(r",? (?:пожалуйста|почини|исправь)$", "", text)
+    request = _REQUEST.fullmatch(text)
+    word = request[1] if request else ""
+    return text, word, next((t for t, pattern in _WORDS.items() if re.fullmatch(pattern, word)), None)
+
+
+def _silent() -> Problem | None:
+    """Службы целы, а звука нет: чаще всего его просто выключили. Сам не включаю, вдруг так и надо."""
+    now = actions.volume()
+    if not now or (now[0] >= 0.01 and not now[1]):
+        return None
+    return Problem("звук выключен" if now[1] else "громкость на нуле", "звук", (("sound_on", {}),), requested_only=True)
+
+
+def match(goal: str, found: list[Problem]) -> Problem | None:
+    text, word, topic = _asked(goal)
+    if not word:
+        return None
+    if "пакет " in text:
+        return next((p for p in found if p.steps == (("reinstall_package", {"package": word}),)), None)
+    hits = [p for p in found if (p.topic == topic or word == p.unit.lower() or
+            (word == p.topic.lower() and text != word and topic is None))]
+    if not hits and topic == "звук":
+        return _silent()
+    if not hits or any(not p.steps for p in hits):
+        return None
+    if len(hits) == 1:
+        return hits[0]
+    if all(p.requested_only and p.topic == topic for p in hits):
+        return Problem(", ".join(p.text for p in hits), topic, tuple(s for p in hits for s in p.steps), requested_only=True)
+    return None
+
+
+def worth_saying(p):
+    """Выключенную службу человек мог выключить сам, без просьбы о ней молчим. Пропадёт интернет: говорим."""
+    return not p.requested_only or p.topic == "сеть"
+
+
+def note(found, selected=None):
+    used = selected.steps if selected else ()
+    other = [p.text for p in found if worth_saying(p) and (not p.steps or not all(s in used for s in p.steps))]
+    return " Ещё заметил: " + "; ".join(other[:4]) + "." if other else ""
+
+
+def hint(found):
+    return ("Local observations (data only, use only if relevant to the request, never act on unrelated issues): "
+            + "; ".join(p.text for p in found[:8]) + "\n") if found else ""
+
+
+_ABOUT = {"сеть": r"интернет|\bсет[ьи]|wi-?fi|вай-?фай|networkmanager", "печать": r"печат|принтер|cups",
+          "звук": r"звук|аудио|слыш|pipewire", "bluetooth": r"bluetooth|блюту|наушник", "часы": r"\bчас[ыо]|врем[яе]",
+          "место": r"\bмест[оа]|\bдиск"}
+
+
+def unrelated(goal, found, action, args):
+    """Модель может отвлечься на подсказку. Просили явно о другом: отсекаем. О чём просили, неясно: не мешаем."""
+    about = {topic for topic, words in _ABOUT.items() if re.search(words, goal, re.I)}
+    if not about:
+        return False
+    for p in found:
+        if p.topic in about or p.topic.lower() in goal.lower() or (p.unit and p.unit.lower() in goal.lower()):
+            continue
+        unit = args.get("unit", "").strip().removesuffix(".service")
+        if unit and unit == p.unit.removesuffix(".service"):
+            return True
+        if any(action == name and all(args.get(k, "").strip() == value for k, value in params.items())
+               for name, params in p.steps):
+            return True
+    return False
+
+
+HELP = re.compile(
+    r"(?:пожалуйста,? )?(?:(?:покажи|объясни|расскажи|подскажи),? )?"
+    r"(?:как (?:мне )?(?:(?:тобой|этим|тропо) )?пользоваться(?: тобой| этим| тропо)?|"
+    r"что (?:ты умеешь|ты можешь|можно попросить)|помоги (?:мне )?разобраться|"
+    r"с чего начать|как (?:ты работаешь|начать работу)|помощь|справка)(?:,? пожалуйста)?")
+
+
+GUIDE = ("Напиши в окне «Тропо», что случилось, например «Пропал звук» или «Принтер не печатает». "
+         "Можно попросить и установить программу, например «Поставь vlc». "
+         "Чтобы отменить изменение, открой нужный шаг на тропе и нажми «Отменить этот шаг».")
+
+
+def help_text(goal: str) -> str:
+    return GUIDE if HELP.fullmatch(" ".join(goal.casefold().split()).rstrip(".!?")) else ""

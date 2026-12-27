@@ -1,0 +1,33 @@
+[Unit]
+Description=Тропо — местный адрес Кладовой
+After=network.target
+
+[Service]
+Type=notify
+User=tropo-gate
+ExecStart=/usr/bin/tropo gate-run
+LoadCredential=digest:/var/lib/tropo/keys/gate.digest
+LoadCredential=pantry:/var/lib/tropo/keys/pantry.json
+StateDirectory=tropo-gate
+StateDirectoryMode=0755
+InaccessiblePaths=/var/lib/tropo/keys
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=256M
+TasksMax=64
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

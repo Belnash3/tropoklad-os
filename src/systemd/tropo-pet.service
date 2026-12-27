@@ -1,0 +1,7 @@
+[Unit]
+Description=Тропо на столе: виджет видит, что эта служба отработала, и смотрит заново
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/true

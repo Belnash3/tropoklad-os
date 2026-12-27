@@ -1,0 +1,36 @@
+name: Проверки
+# Черновик не проверяем: минуты GitHub общие на весь месяц. Снял «черновик», проверка пошла.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Код и тесты
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14" }
+      - run: pip install -q ruff==0.16.* shellcheck-py
+      - run: ruff check --output-format github .
+      - run: shellcheck -S warning -e SC2034,SC2148,SC2154 install/tropo-install iso/build.sh src/lib/* pkg/PKGBUILD tests/vm/guest/*.sh
+      - run: python3 -m unittest discover -v tests/unit
+      # Окна проверяем в Arch: в Ubuntu Kirigami старая. Правка окон не касается: минуты не тратим.
+      - name: Окна
+        run: |
+          git diff --quiet HEAD^1 -- src/desktop tests/qml && exit 0
+          docker run --rm -v "$PWD:/repo:ro" -w /repo -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_CONTROLS_STYLE=org.kde.desktop \
+            archlinux:latest bash -euo pipefail -c '
+              pacman -Syu --noconfirm --noprogressbar --needed qt6-declarative kirigami plasma5support qqc2-desktop-style >/dev/null
+              for t in tests/qml/tst_*.qml; do timeout 120 /usr/lib/qt6/bin/qmltestrunner -input "$t"; done'

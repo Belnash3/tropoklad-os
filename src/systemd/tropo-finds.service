@@ -1,0 +1,29 @@
+[Unit]
+Description=Тропо: забрать ленту находок
+Wants=network-online.target tropo-club.service
+After=network-online.target tropo-club.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tropo finds collect
+User=tropo-finds
+StateDirectory=tropo-finds
+TimeoutStartSec=5min
+Nice=15
+# Лента приходит из сети, поэтому службе видно только сеть и своя папка.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=256M
+TasksMax=20
