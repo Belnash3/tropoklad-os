@@ -106,6 +106,7 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
             plan.check([a["package"] for _, a in steps[2:]] if steam else [], clean=True)
         except (OSError, ValueError) as error:
             raise Refused(str(error)) from error
+    actions.download(steps)
     before = health.probe()
     try:
         pre = snap.pre(f"before {_label(steps)}")
@@ -142,7 +143,7 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
                         bad.append("не удалось обновить ключи Arch")
                         out.append(keys.out)
                         break
-                upgrade.progress.get()("Скачиваю и устанавливаю пакеты Arch…")
+                upgrade.progress.get()("Устанавливаю пакеты Arch…")
             r = ALL[name].run(args)
             out.append(r.out)
             if not r.ok:

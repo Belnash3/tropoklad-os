@@ -36,7 +36,7 @@ grep -rl 'Arch Linux' "$profile"/{grub,efiboot,syslinux} --include='*.cfg' --inc
 
 share=$root/usr/share/tropo-install
 install -Dm755 "$repo/install/tropo-install" "$root/usr/local/bin/tropo-install"
-install -Dm644 -t "$share" "$repo"/install/{desktop.packages,kxkbrc,live.py} "$repo"/src/share/{brand,models.toml}
+install -Dm644 -t "$share" "$repo"/install/{desktop.packages,kxkbrc,live.py} "$repo"/src/share/{brand,models.toml} "$repo/src/tropo/fetch.py"
 # В шрифте консоли нет половинок блока, поэтому там буквы из целых.
 sed 's/▀/█/g; s/▄/█/g' "$repo/src/share/banner.txt" > "$share/banner.txt"
 install -Dm644 -t "$share/repo" "$work"/pkg/*.pkg.tar.*

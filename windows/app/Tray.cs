@@ -15,7 +15,12 @@ sealed class Tray : IDisposable
     public Tray(Sharing sharing, Stream icon, Action open, Action quit)
     {
         _sharing = sharing;
-        _toggle = new MenuItem("", (_, _) => sharing.Toggle());
+        _toggle = new MenuItem("", async (_, _) =>
+        {
+            bool starting = !sharing.On;
+            await sharing.ToggleAsync();
+            if (starting && !sharing.On) open();
+        });
         _icon.ContextMenu = new ContextMenu(new[]
         {
             new MenuItem("Открыть", (_, _) => open()) { DefaultItem = true },
@@ -37,6 +42,7 @@ sealed class Tray : IDisposable
 
     void Update()
     {
+        _toggle.Enabled = _sharing.Ready && !_sharing.Starting;
         _toggle.Text = _sharing.On ? "Выключить" : "Включить";
         _icon.Text = "Поделиться мощностью: " + (_sharing.On ? "включено" : "выключено");
     }

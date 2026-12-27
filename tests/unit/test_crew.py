@@ -47,6 +47,7 @@ class Crew(unittest.TestCase):
         self.proven = self.enterContext(patch.object(crew, "proven", return_value=True))
         self.probe = self.enterContext(patch.object(health, "probe", return_value=health.Health()))
         self.enterContext(patch.object(agent, "_facts", return_value=""))
+        self.enterContext(patch.object(actions, "download"))
         self.enterContext(patch.multiple(engine, SETTLE=0, sh=Mock(return_value=actions.Result(True, "")),
                                          snap=Mock(pre=lambda _: 1, post=lambda *_: 2, booted=lambda: False)))
         self.action = Mock(return_value=actions.Result(True, "ок"))

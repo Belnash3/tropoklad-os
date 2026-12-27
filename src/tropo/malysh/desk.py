@@ -237,11 +237,17 @@ FOLDERS = {"downloads": ("DOWNLOAD", "Загрузки"), "documents": ("DOCUMEN
            "pictures": ("PICTURES", "Изображения"),
            "music": ("MUSIC", "Музыка"), "videos": ("VIDEOS", "Видео"), "desktop": ("DESKTOP", "Рабочий стол"),
            "home": ("", "Домашняя папка"), "trash": ("", "Корзина")}
-_FOLDER = {"загрузки": "downloads", "скачанное": "downloads", "документы": "documents",
-           "изображения": "pictures", "картинки": "pictures",
-           "фото": "pictures", "музыка": "music", "музыку": "music", "видео": "videos",
-           "рабочий стол": "desktop", "корзина": "trash",
-           "корзину": "trash", "домашняя": "home", "домашнюю": "home", "домой": "home"}
+# Как эти папки называют люди. Слово целиком: «видеоредактор» и «фотошоп» это программы.
+_FOLDER = {"downloads": r"загруз(?:ки|ок|ками)|скачанн\w+", "documents": r"документ(?:ы|ов|ами)",
+           "pictures": r"изображени(?:я|й|ями)|картин(?:ки|ок|ками)|фото(?:графи(?:и|й|ями))?|фот(?:ки|ок|ками)",
+           "music": r"музык(?:а|у|и|ой)", "videos": r"видео(?:запис\w+|ролик\w*|файл\w*)?",
+           "desktop": r"рабоч(?:ий стол|его стола)", "trash": r"корзин(?:а|у|ы|ой)", "home": r"домашн(?:яя|юю|ей)|домой|файлы"}
+
+
+def _folder(words: str) -> str:
+    """«Домашнюю папку», «папку с моими фотками», «мои документы»: какая это папка. Не узнал: пустая строка."""
+    name = " ".join(re.sub(r"\b(?:папк[ауеи]|мо[июяеё]|моими|моих|свои|с|со)\b", " ", words).split())
+    return next((folder for folder, names in _FOLDER.items() if re.fullmatch(names, name)), "")
 
 
 def open_folder(name: str = "", **_) -> Result:
@@ -543,7 +549,7 @@ def decide(yes: bool) -> Result:
         return Result("Я уже ни о чём не спрашиваю. Скажи ещё раз, что сделать.", False)
     if not yes:
         return Result("Хорошо, ничего не трогаю.")
-    code, out = sh("pkexec", HAND, timeout=1800, stdin=json.dumps([row["action"], row["args"]]))
+    code, out = sh("pkexec", HAND, timeout=4 * 3600, stdin=json.dumps([row["action"], row["args"]]))
     if code in (126, 127):                     # pkexec не пустил: человек закрыл окно с паролем
         return Result("Без разрешения не могу. Ничего не трогал.", False)
     try:
@@ -690,10 +696,12 @@ def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
             return [("install", {"name": m[1]})]
     if (m := re.fullmatch(r"(?:удали|снеси) (?:программу )?(.+)", low)) and len(find_app(m[1])) == 1:
         return [("remove", {"name": m[1]})]
+    if (m := re.fullmatch(r"(?:открой|запусти|покажи|зайди в|перейди в) (?:мне )?(.+)", low)) and (folder := _folder(m[1])):
+        return [("open_folder", {"name": folder})]
+    if alone and re.match(r"открой .*\bпапк[ау]\b", low):
+        return [("open_folder", {})]           # такой не знаем: скажет, какие умеет
     if m := re.fullmatch(r"(?:открой|запусти) (?:мне )?(?:(папку|сайт|программу) )?(.+)", low):
         kind, name = m[1], m[2]
-        if name in _FOLDER and kind in (None, "папку"):
-            return [("open_folder", {"name": _FOLDER[name]})]
         if kind in (None, "сайт") and HOST.fullmatch(name):
             return [("open_site", {"url": name})]
         if kind in (None, "программу") and (len(find_app(name)) == 1 or (alone and len(name.split()) < 4)):

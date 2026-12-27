@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace Tropo.Share;
 
@@ -22,7 +23,45 @@ public sealed class Sharing
 
     public bool On { get; private set; }
     public int Share => _settings.Share;
-    public string Note => _node.Note;
+    string? _error;
+    object? _starting;                         // свой у каждого включения: опоздавшее чужое состояние не поменяет
+    public bool Starting => _starting != null;
+    public bool Ready => _settings.Ready;
+    public string Centre => _settings.Centre;
+    public string Note => Starting ? "Подключаюсь…" : _error ?? _node.Note;
+
+    public void Connect(string centre, string key)
+    {
+        if (Starting || On) return;
+        _settings.Connect(centre, key);
+        _error = "Настройки сохранены.";
+        Changed?.Invoke();
+    }
+
+    public async Task ToggleAsync()
+    {
+        if (Starting) return;
+        if (On) { TurnOff(); return; }
+        _error = null;
+        var mine = _starting = new object();
+        Changed?.Invoke();
+        try
+        {
+            int share = Share;
+            await Task.Run(() => _node.Start(share));
+            if (_starting == mine) On = true;
+            else if (!On && !Starting) _node.Stop();
+        }
+        catch (Exception e)
+        {
+            if (_starting == mine) _error = e is Offline or Dead or Refused ? e.Message : "Не удалось включить раздачу. Проверьте подключение и Ollama.";
+        }
+        finally
+        {
+            if (_starting == mine) _starting = null;
+            Changed?.Invoke();
+        }
+    }
 
     /// <summary>Изменилось состояние или доля: окну и трею пора перерисоваться.</summary>
     public event Action? Changed;
@@ -34,7 +73,8 @@ public sealed class Sharing
 
     public void TurnOn()
     {
-        if (On) return;
+        if (On || Starting) return;
+        _error = null;
         _node.Start(Share);
         On = true;
         Changed?.Invoke();
@@ -42,7 +82,8 @@ public sealed class Sharing
 
     public void TurnOff()
     {
-        if (!On) return;
+        if (!On && !Starting) return;
+        _starting = null;
         On = false;
         _node.Stop();
         Changed?.Invoke();

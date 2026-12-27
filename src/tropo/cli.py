@@ -25,6 +25,7 @@ from . import (
     crew,
     daily,
     engine,
+    fetch,
     finds,
     games,
     gate,
@@ -282,10 +283,21 @@ def cmd_report(a: argparse.Namespace) -> None:
     print(json.dumps({"end": message}, ensure_ascii=False) if a.lines else message)
 
 
+def _progress(screen: agent.Screen, lines: bool):
+    """Куда писать ход закачки. В терминале он меняется на месте, как у установщика."""
+    if lines or not sys.stdout.isatty():
+        return screen.say
+    return lambda text: print(f"{fetch.CLEAR}{text}", end="" if text.startswith("Скачано ") else "\n", flush=True)
+
+
 def cmd_do(a: argparse.Namespace) -> None:
     goal = wish(a, "do", a.goal)
     screen = lines_screen(True) if a.lines else agent.Screen(ask=yes)
-    r = agent.request(goal, screen)
+    token = upgrade.progress.set(_progress(screen, a.lines))
+    try:
+        r = agent.request(goal, screen)
+    finally:
+        upgrade.progress.reset(token)
     if a.lines:
         print(json.dumps({"end": r.summary}, ensure_ascii=False))
         return
@@ -398,7 +410,7 @@ def cmd_update(a: argparse.Namespace) -> None:
     root()
     lines = getattr(a, "lines", False)
     screen = lines_screen(True) if lines else agent.Screen(ask=yes)
-    token = upgrade.progress.set(screen.say)
+    token = upgrade.progress.set(_progress(screen, lines))
     try:
         screen.say("Проверяю обновления Arch…")
         plan, _, _ = games.prepare()

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 
 class Upgrade(unittest.TestCase):
     def setUp(self):
-        from tropo import crew, engine, health, journal, upgrade
+        from tropo import crew, engine, fetch, health, journal, upgrade
         from tropo.base import Done
 
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -35,6 +35,7 @@ class Upgrade(unittest.TestCase):
         self.enterContext(patch.object(engine, 'sh'))
         self.pac = self.enterContext(patch.object(upgrade, 'sh', return_value=Done(0, '')))
         self.enterContext(patch.object(engine, 'look'))
+        self.fetch = self.enterContext(patch.object(fetch, 'refresh'))
 
     def apply(self):
         from tropo import engine
@@ -191,12 +192,12 @@ class Upgrade(unittest.TestCase):
             p.write_text('old')
 
         def pacman(*cmd, **kwargs):
-            if cmd[1] == '-Sy':
+            if cmd[1] == '-Syy':
                 self.assertIn('archlinux-keyring', cmd)
                 for p in paths[:2]:
                     p.write_text('new')
                 return Done(0, '')
-            self.assertEqual(cmd[1], '-Syu')
+            self.assertEqual(cmd[1], '-Syyu')
             paths[2].write_text('new')
             raise SystemExit
 
@@ -209,6 +210,22 @@ class Upgrade(unittest.TestCase):
         self.snap.revert.assert_called_once_with(10, 11)
         self.assertTrue(all(p.read_text() == 'old' for p in paths))
         self.assertEqual(journal.recent(1)[0]['status'], 'reverted')
+
+    def test_no_internet_touches_nothing(self):
+        from tropo import engine, fetch, journal
+        from tropo.base import TropoError
+
+        self.fetch.side_effect = fetch.Offline('Интернета нет уже 5 минут. Скачано 40 МБ из 90, это сохранено.')
+        with self.assertRaisesRegex(TropoError, 'это сохранено. Ничего не менял. Проверь интернет и повтори'):
+            self.apply()
+        with patch.object(fetch, 'wanted', return_value=[]) as wanted, patch.object(fetch, 'load') as load:
+            load.side_effect = fetch.Gone('Файла vlc уже нет.')
+            with (patch('tropo.actions.check_repo_package', side_effect=lambda a: a),
+                  self.assertRaisesRegex(TropoError, 'Обнови систему и повтори')):
+                engine.apply([('install_package', {'package': 'vlc'})], 'vlc', '', 'человек')
+            self.assertEqual(wanted.call_args.args[3:], ('-S', '--needed', 'vlc'))
+        self.snap.pre.assert_not_called()
+        self.assertFalse(journal.recent(1))
 
     def test_pacman_failed(self):
         from tropo import actions
@@ -226,7 +243,7 @@ class Upgrade(unittest.TestCase):
 
         with patch.object(actions, 'sh', return_value=Done(0, '')) as run:
             self.assertTrue(self.apply().ok)
-            self.assertEqual([c.args[1] for c in run.call_args_list], ['-Sy', '-Syu'])
+            self.assertEqual([c.args[1] for c in run.call_args_list], ['-Syy', '-Syyu'])
         self.assertLess(time.time() - upgrade.last_update(), 10)
         self.probe.reset_mock()
         upgrade.after_boot()
@@ -279,7 +296,7 @@ class Upgrade(unittest.TestCase):
         (self.root / 'old.pacnew').touch()
 
         def run(*cmd, **kwargs):
-            self.assertEqual(cmd[1], '-Syu')
+            self.assertEqual(cmd[1], '-Syyu')
             (self.root / 'new.pacnew').touch()
             return Done(0, '')
 

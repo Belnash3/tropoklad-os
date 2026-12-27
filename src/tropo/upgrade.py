@@ -59,7 +59,7 @@ def explain(output):
          'Зависимости пакетов не сходятся. Проверь отложенные пакеты IgnorePkg и повтори полное обновление.'),
         (r'no space left|not enough free (disk )?space|too full|insufficient disk space',
          'Кончилось место. Освободи место на системном разделе и повтори.'),
-        (r'network is unreachable|connection reset|transfer closed|could not resolve host|'
+        (r'network is unreachable|operation too slow|connection reset|transfer closed|could not resolve host|'
          r'failure when receiving|partial file|connection was reset',
          'Прервалась связь. Проверь интернет и повтори.'),
         (r'timed out|timeout|failed to connect|could not connect|returned error: (404|5\d\d)|connection refused',

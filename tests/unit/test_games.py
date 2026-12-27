@@ -119,7 +119,9 @@ class Games(unittest.TestCase):
               patch.object(journal, "DB", self.root / "db"), patch.object(engine, "health") as health,
               patch.object(engine, "snap") as snap, patch.object(engine, "look"), patch.object(engine, "sh"),
               patch.object(engine, "SETTLE", 0), patch.object(actions, "sh", pacman),
-              patch.object(games, "sh", self.preview)):
+              patch.object(games, "sh", self.preview), patch("tropo.fetch.refresh") as refresh):
+            seen = []
+            refresh.side_effect = lambda conf, *_, **__: seen.append(conf.read_bytes())
             health.baseline.return_value = self.baseline
             health.worse.return_value = []
             snap.booted.return_value = False
@@ -132,7 +134,12 @@ class Games(unittest.TestCase):
             self.assertEqual(self.conf.read_bytes(), OFF)
             done = engine.accept(report.offers[0])
             self.assertEqual(done.ok, not interrupt, done.text)
-            self.assertEqual([c[1] for c in calls if c[1] != "-Q"], ["-Syu", "-S", "-S", "-S"])
+            # Всё нужное, и Steam тоже, скачано заранее и по настройкам, где раздел уже включён.
+            conf, args = refresh.call_args.args[0], refresh.call_args.args[2:]
+            steam = [f"multilib/{p}" for p in ("lib32-vulkan-radeon", "lib32-libxrandr", "steam")]
+            self.assertEqual(args, ("-Su", "--needed", *steam))
+            self.assertEqual((conf.name, seen), ("pacman.conf", [SECTION]))
+            self.assertEqual([c[1] for c in calls if c[1] != "-Q"], ["-Syyu", "-S", "-S", "-S"])
             snap.pre.assert_called_once()
             snap.post.assert_called_once()
             if not interrupt:

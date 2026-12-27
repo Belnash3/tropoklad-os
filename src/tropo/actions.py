@@ -11,18 +11,20 @@ import difflib
 import json
 import re
 import shutil
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import codex, games, pacnew, programs, selfupdate, snap, upgrade
+from . import codex, fetch, games, pacnew, programs, selfupdate, snap, upgrade
 from .base import LIB, Done, TropoError, sh, write_atomic
 from .health import failed_units
 
 Args = dict[str, str]
 LIMIT = 4000
+BASES = Path("/var/lib/pacman")
 
 
 class Refused(Exception):
@@ -461,12 +463,54 @@ def _remove(a: Args) -> Result:
     return _res(sh("pacman", "-R", "--noconfirm", a["package"], timeout=600, env=QUIET))
 
 
+def download(steps) -> None:
+    """Скачать всё нужное до снимка и до первого изменения: оборвётся интернет, и система ещё не тронута.
+
+    Установка после этого берёт файлы со склада, обновление вместе с базами из fetch.WORK.
+    """
+    names = [a["package"] for n, a in steps if n in ("install_package", "reinstall_package", "install_game_package")
+             and PACKAGE.fullmatch(a.get("package", ""))]
+    needed = () if any(n == "reinstall_package" for n, _ in steps) else ("--needed",)
+    say, limits, shown = upgrade.progress.get(), dict(patience=300, hopeless=fetch.HOPELESS), 0.0
+
+    def tell(text: str) -> None:
+        nonlocal shown
+        if time.monotonic() - shown >= 5:
+            shown = time.monotonic()
+            say(text)
+
+    updating, end = any(n == "update_system" for n, _ in steps), "Закачка прервалась."
+    try:
+        if updating:
+            with tempfile.TemporaryDirectory() as tmp:
+                conf = Path(tmp) / "pacman.conf"
+                conf.write_bytes(games.official_config() if steam_plan(steps) else games.CONF.read_bytes())
+                fetch.refresh(conf, fetch.CACHE, "-Su", *needed, *map(games.target, names),
+                              local=BASES / "local", tell=tell, **limits)
+        elif names:
+            fetch.load(fetch.wanted(games.CONF, BASES, fetch.CACHE, "-S", *needed, *names), tell, **limits)
+        end = "Скачал, ставлю…"
+    except (fetch.Offline, fetch.Gone) as error:
+        advice = "Проверь интернет и повтори" if isinstance(error, fetch.Offline) else "Обнови систему и повтори"
+        raise TropoError(f"{error} Ничего не менял. {advice}.") from error
+    except (fetch.Failed, OSError) as error:
+        if updating:
+            raise TropoError(f"{upgrade.explain(str(error))}\nНичего не менял.") from error
+        # Не разобрались заранее: pacman скажет причину сам.
+    finally:
+        if shown:
+            say(end)        # строка хода в терминале не закончена: следующая встала бы прямо за ней
+
+
 def _update(_: Args) -> Result:
-    return _pacman("-Syu")
+    try:
+        return _pacman("-Syyu", "--config", str(fetch.WORK / "pacman.conf"))
+    finally:
+        shutil.rmtree(fetch.WORK, ignore_errors=True)
 
 
 def keyring() -> Result:
-    return _pacman("-Sy", "--needed", "archlinux-keyring")
+    return _pacman("-Syy", "--config", str(fetch.WORK / "pacman.conf"), "--needed", "archlinux-keyring")
 
 
 def _pacman(*args) -> Result:

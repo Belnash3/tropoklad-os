@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -29,7 +30,7 @@ from tropo_set.link import LOCAL, Link, Offline, certificate  # noqa: E402
 from tropo_set.node import FAILS, Node  # noqa: E402
 from tropo_set.web import HOST, Centre  # noqa: E402
 
-BIG, SMALL = "qwen3.5:9b", "qwen3.5:0.8b"
+BIG, SMALL = "qwen3.5:9b", "qwen3.5:4b"
 PRICES = {BIG: 9, SMALL: 1}
 
 
@@ -689,6 +690,12 @@ class Web(Case):
         _, brain = self.brain("чужая:7b")
         with self.assertRaisesRegex(Dead, f"ollama pull {SMALL}"):
             brain.models(PRICES)
+
+    def test_papers_advise_the_same_model_as_the_programs(self):
+        prices = load_prices(REPO / "set/models.toml")
+        for paper in ("docs/SET.md", "windows/README.md"):
+            advised = re.findall(r"ollama pull ([\w.:-]+\w)", (REPO / paper).read_text())
+            self.assertEqual(set(advised), {min(prices, key=prices.__getitem__)}, paper)
 
     def test_keys_do_not_mix(self):
         node = self.link()

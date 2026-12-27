@@ -12,9 +12,9 @@
             <!-- За верх окно перетаскивается -->
             <DockPanel x:Name="Header" DockPanel.Dock="Top" Height="52" Background="Transparent" MouseLeftButtonDown="Header_Down">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
-                    <Button x:Name="Minimize" Style="{StaticResource WindowButton}" Tag="M0,0 H9" Click="Minimize_Click" TabIndex="4"
+                    <Button x:Name="Minimize" Style="{StaticResource WindowButton}" Tag="M0,0 H9" Click="Minimize_Click" TabIndex="7"
                             ToolTip="Свернуть" AutomationProperties.Name="Свернуть" />
-                    <Button x:Name="CloseButton" Style="{StaticResource WindowButton}" Tag="M0,0 L8,8 M8,0 L0,8" Click="Close_Click" TabIndex="5"
+                    <Button x:Name="CloseButton" Style="{StaticResource WindowButton}" Tag="M0,0 L8,8 M8,0 L0,8" Click="Close_Click" TabIndex="8"
                             Background="{StaticResource CloseBack}" Foreground="{StaticResource CloseText}" Margin="8,0,0,0"
                             ToolTip="Спрятать к часам" AutomationProperties.Name="Спрятать к часам" />
                 </StackPanel>
@@ -43,9 +43,28 @@
                         </StackPanel>
                     </Border>
 
+                    <Border x:Name="Connection" Background="{StaticResource Card}" BorderBrush="{StaticResource Frame}"
+                            BorderThickness="1" CornerRadius="16" Margin="16,10,16,0" Padding="16,12">
+                        <StackPanel>
+                            <TextBlock Text="Подключение" FontWeight="SemiBold" />
+                            <TextBlock Text="Адрес центра" Foreground="{StaticResource Dim}" Margin="0,8,0,4" />
+                            <TextBox x:Name="CentreBox" TabIndex="3" AutomationProperties.Name="Адрес центра"
+                                     Background="{StaticResource Dark}" Foreground="{StaticResource Text}" Padding="6,4"
+                                     BorderBrush="{StaticResource Frame}" CaretBrush="{StaticResource Mint}" />
+                            <TextBlock x:Name="KeyLabel" Text="Ключ компьютера" Foreground="{StaticResource Dim}" Margin="0,8,0,4" />
+                            <PasswordBox x:Name="KeyBox" TabIndex="4" AutomationProperties.Name="Ключ компьютера"
+                                         Background="{StaticResource Dark}" Foreground="{StaticResource Text}" Padding="6,4"
+                                         BorderBrush="{StaticResource Frame}" CaretBrush="{StaticResource Mint}" />
+                            <TextBlock Text="Узел видит текст вопроса. Не отправляйте в сеть личные данные." Margin="0,8,0,0"
+                                       Foreground="{StaticResource Dim}" TextWrapping="Wrap" FontSize="12" />
+                            <Button Content="Сохранить" Click="Save_Click" TabIndex="5" HorizontalAlignment="Right"
+                                    Style="{StaticResource MintButton}" Margin="0,10,0,0" />
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Frame}" BorderThickness="1" CornerRadius="16"
                             Margin="16,10,16,4" Padding="16,12">
-                        <CheckBox x:Name="AutostartBox" Checked="Autostart_Changed" Unchecked="Autostart_Changed" TabIndex="3"
+                        <CheckBox x:Name="AutostartBox" Checked="Autostart_Changed" Unchecked="Autostart_Changed" TabIndex="6"
                                   AutomationProperties.Name="Запускать вместе с Windows"
                                   AutomationProperties.HelpText="Появится только значок у часов, раздача сама не включится">
                             <StackPanel>

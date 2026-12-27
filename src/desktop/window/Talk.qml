@@ -118,8 +118,12 @@ Item {
             }
             if (e.crew !== undefined)
                 crewRows(e.crew);
-            if (e.say !== undefined)
+            if (e.say !== undefined) {
+                // Ход закачки: одна строка, новая встаёт на место прежней.
+                if (String(e.say).startsWith("Скачано ") && String(said[said.length - 1]).startsWith("Скачано "))
+                    said.pop();
                 said.push(e.say);
+            }
             if (Array.isArray(e.models))
                 asks.push(e);
             if (e.ask !== undefined)
@@ -135,7 +139,7 @@ Item {
             if (e.report !== undefined)
                 talk.reportPath = e.report;
         }
-        if (said.length !== live.length)
+        if (said.length !== live.length || said[said.length - 1] !== live[live.length - 1])
             live = said;
         const pending = !done && asks.length > asked ? asks[asks.length - 1] : "";
         question = typeof pending === "string" ? pending : "";

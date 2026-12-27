@@ -13,12 +13,17 @@ namespace Tropo.Share;
 public partial class MainWindow : Window
 {
     readonly Sharing _sharing;
+    bool _rendering;
 
     public MainWindow(Sharing sharing)
     {
         InitializeComponent();
         _sharing = sharing;
+        CentreBox.Text = sharing.Centre;
         sharing.Changed += Render;
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => { if (sharing.On) Note.Text = sharing.Note; };
+        timer.Start();
         Render();
     }
 
@@ -57,7 +62,13 @@ public partial class MainWindow : Window
 
     void Render()
     {
+        _rendering = true;
+        Power.IsEnabled = _sharing.Ready && !_sharing.Starting;
         Power.IsChecked = _sharing.On;
+        Connection.IsEnabled = !_sharing.On && !_sharing.Starting;
+        ShareSlider.IsEnabled = !_sharing.Starting;
+        KeyLabel.Text = _sharing.Ready ? "Ключ сохранён. Для замены впишите новый" : "Ключ компьютера";
+        _rendering = false;
         ShareSlider.Value = _sharing.Share;
         ShareText.Text = $"{_sharing.Share} %";
         Note.Text = _sharing.Note;
@@ -76,9 +87,21 @@ public partial class MainWindow : Window
     }
 
     // Средства доступности меняют состояние переключателя без события Click.
-    void Power_Changed(object sender, RoutedEventArgs e)
+    async void Power_Changed(object sender, RoutedEventArgs e)
     {
-        if (Power.IsChecked == true) _sharing.TurnOn(); else _sharing.TurnOff();
+        if (!_rendering && _sharing != null && Power.IsChecked != _sharing.On) await _sharing.ToggleAsync();
+    }
+
+    void Save_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _sharing.Connect(CentreBox.Text, KeyBox.Password);
+            CentreBox.Text = _sharing.Centre;
+            KeyBox.Clear();
+        }
+        catch (Refused error) { Note.Text = error.Message; }
+        catch (Exception) { Note.Text = "Не удалось сохранить подключение. Проверьте доступ к настройкам."; }
     }
 
     // Ползунок шлёт событие ещё при загрузке окна, когда выключателя нет.

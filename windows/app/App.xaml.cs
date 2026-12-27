@@ -41,7 +41,7 @@ public partial class App : Application
         }
 
         var settings = new Settings(Settings.DefaultFile);
-        _sharing = new Sharing(new StubNode(), settings, action => Dispatcher.BeginInvoke(action));
+        _sharing = new Sharing(new Node(settings), settings, action => Dispatcher.BeginInvoke(action));
         _window = new MainWindow(_sharing);
         _tray = new Tray(_sharing, GetResourceStream(new Uri("icon.ico", UriKind.Relative)).Stream, _window.Open, Quit);
         _window.Hidden += () =>
@@ -72,6 +72,7 @@ public partial class App : Application
     {
         _sharing?.TurnOff();
         _tray?.Dispose();
+        _call?.Dispose();
         base.OnExit(e);
     }
 
@@ -83,7 +84,8 @@ public partial class App : Application
             Shutdown(2);
             return;
         }
-        var window = new MainWindow(new Sharing(new StubNode(), new Settings(Settings.DefaultFile)));
+        var settings = new Settings(Settings.DefaultFile);
+        var window = new MainWindow(new Sharing(new Node(settings), settings));
         window.ContentRendered += (_, _) =>
         {
             var root = (FrameworkElement)window.Content;

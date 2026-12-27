@@ -398,6 +398,20 @@ class Desk(test_malysh_memory.Memory):
         self.assertFalse(desk.pending())
         self.assertFalse(self.called("pkexec"))
 
+    def test_folders_as_people_say(self):
+        for wish, folder in (("открой домашнюю папку", "home"), ("открой мою домашнюю папку", "home"), ("открой файлы", "home"),
+                             ("открой рабочий стол", "desktop"), ("открой папку рабочего стола", "desktop"),
+                             ("открой мои документы", "documents"), ("покажи документы", "documents"),
+                             ("открой папку загрузок", "downloads"), ("зайди в загрузки", "downloads"),
+                             ("открой папку с моими фотками", "pictures"), ("открой фотографии", "pictures"),
+                             ("открой мне корзину", "trash"), ("открой папку с музыкой", "music")):
+            self.assertEqual(desk.quick(wish), [("open_folder", {"name": folder})], wish)
+        for wish in ("открой фотошоп", "открой видеоредактор", "открой документацию", "открой рабочий стол 2"):
+            self.assertNotEqual([name for name, _ in desk.quick(wish, alone=True)], ["open_folder"], wish)
+        self.assertEqual(desk.quick("открой папку проекты"), [])        # пусть подумает нейросеть
+        said = desk.do(desk.quick("открой папку проекты", alone=True), "").say
+        self.assertIn("Открываю только обычные папки", said)            # а не «поставь папку проекты»
+
     def test_only_known_tools(self):
         self.assertFalse({"run_command", "write_config"} & {t["function"]["name"] for t in desk.TOOLS})
         self.assertEqual({t["function"]["name"] for t in desk.TOOLS}, set(desk.HANDS))

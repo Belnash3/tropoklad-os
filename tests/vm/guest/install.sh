@@ -13,7 +13,13 @@ mode=ask
 END
 no "чужой диск не принимается" bash -c 'sed s/vda/vdz/ /tmp/answers > /tmp/a2; tropo-install --answers /tmp/a2'
 sh_ok "диск после отказа пустой" '[[ -z $(lsblk -no PARTTYPE /dev/vda | tr -d " \n") ]]'
+say "обрываю закачку, потом ставлю заново"
+tropo-install --answers /tmp/answers > /tmp/first 2>&1 & first=$!
+ok "закачка пошла" wait_for 300 'ls /mnt/var/cache/pacman/pkg/*.pkg.tar.zst*'
+pkill -f fetch.py; wait $first
+sh_ok "оборванная установка сказала, что скачанное цело" 'grep -q "Скачанное сохранено" /tmp/first'
 say "ставлю на диск"
 if tropo-install --answers /tmp/answers > /tmp/out 2>&1; then say "ок    установка"; else bad=1; say "FAIL  установка"; fi
 tail -40 /tmp/out
+sh_ok "скачанное пригодилось" 'grep -q "Продолжаю прошлую установку" /tmp/out'
 finish

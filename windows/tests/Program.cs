@@ -33,6 +33,7 @@ void Write(string text)
 }
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+if (args.Length > 0) return Network.Drive(args, file);
 
 Check("без файла доля 10, подсказку ещё не показывали", () =>
 {
@@ -173,8 +174,8 @@ Check("окно узнаёт о каждой перемене один раз", 
     sharing.TurnOff();
     Same(3, times);
 });
-Check("заглушка честно говорит, что сети нет", () => Same(true, new StubNode().Note.Contains("Сети ещё нет")));
 
+Network.Tests(Check, file);
 if (Directory.Exists(folder)) Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "Все проверки прошли" : $"Не прошло: {failed}");
 return failed;
