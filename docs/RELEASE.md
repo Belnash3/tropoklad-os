@@ -27,4 +27,4 @@
 2. Загрузись с него: 4 ГБ памяти, диск от 25 ГБ, сеть включена, Secure Boot выключен.
 3. Набери `tropo-install` и ответь на вопросы.
 
-Дальше всё в README.
+Дальше всё в [README на русском](https://github.com/tropoklad/tropoklad-os/blob/main/README.ru.md).

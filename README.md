@@ -1,145 +1,187 @@
-# Tropoklad OS · Тропоклад
+# Tropoklad OS: Arch Linux with a repair assistant and one-command undo
 
-> **Tropoklad** (Russian: *Тропоклад*, from *тропа*, "trail", and *прокладывать*, "to lay a path") is a trailblazer: a person who makes a path where there was none.
->
-> Tropoklad OS is Arch Linux with a built-in helper named Tropo. Tell it in plain words what broke or what to install. It takes a snapshot first, so a change can be undone.
+> ### [Читать по-русски → README.ru.md](README.ru.md)
+> Полное описание системы и Tropo.exe на русском.
 
-**Тропоклад** это человек, который прокладывает тропу там, где дороги ещё нет.
+**Tropoklad OS is a free Linux distribution based on Arch Linux with a built-in assistant, Tropo, that repairs the system and installs software from plain-language requests and takes a snapshot before every change, so the change can be undone.** Common faults are found by ordinary code, without an AI model. A model is optional and can run on your own computer.
 
-![Рабочий стол: справа внизу малыш Тропо, над ним температура и нагрузка, под ним поле для просьбы](docs/img/desktop.jpg)
+The name comes from the Russian word тропоклад, built from *тропа* (trail) and *прокладывать* (to lay a path): someone who makes a path where there was none.
 
-Linux на основе чистого Arch с помощником внутри. Помощника зовут Тропо: говоришь ему обычными словами, что сломалось или что поставить, он делает. Перед каждым изменением он сохраняет систему, поэтому изменение можно отменить.
+**Before you try it:** this is version 0.1, tested only in a virtual machine. The installer erases the whole disk. Secure Boot has to be off. The interface and the assistant currently speak Russian.
 
-Это версия 0.1. Ставь её сначала в виртуальную машину: установщик занимает диск целиком.
+![Tropoklad OS desktop: KDE Plasma in dark green, with Tropo at a small monitor in the lower right corner, confirming a reminder](docs/img/desktop.jpg)
+
+| | Tropoklad OS 0.1 |
+|---|---|
+| Base | Arch Linux from the official repositories, plus our own packages: `tropoklad` and a speech model |
+| Desktop | KDE Plasma, optional |
+| License | MIT |
+| Status | 0.1, early. Tested only in a virtual machine |
+| Processor | x86-64 |
+| RAM | 4 GB minimum, 16 GB comfortable |
+| Disk | 25 GB minimum, 60 GB or more comfortable. Erased completely |
+| Languages | Russian: installer, interface, assistant, voice input |
+| AI models | none required. Local: `qwen3.5:0.8b` to `qwen3.8:27b` through Ollama. Cloud: any OpenAI-compatible service, or Codex, with your own key |
+| Offline | fault detection, service repairs, undo, voice input and the local model work without internet. Installation, new packages and updates need it |
+
+There is also a separate program for Windows 10 and 11, a single file called `Tropo.exe`. It is [described below](#tropo-for-windows-10-and-11).
+
+## What can you ask Tropo to do?
+
+Write in the Tropo window or after `tropo do` in a terminal. Requests are in Russian, so here is what to type and what it means.
+
+| Type this | Meaning | What happens |
+|---|---|---|
+| `пропал звук` | the sound is gone | checks sound services and volume, offers a repair |
+| `принтер не печатает` | the printer does not print | finds a disabled or failed print service |
+| `нет интернета` | no internet | checks NetworkManager, the route and automatic connection |
+| `поставь vlc` | install vlc | finds the package, asks, installs, checks the result |
+| `поставь программу для монтажа` | install a video editor | shows up to five programs to choose from |
+| `хочу играть` | I want to play games | after one approval updates the system, then installs Steam and 32-bit drivers |
+| `отмени` | undo | names the last change, asks, puts it back |
+
+None of this needs an AI model or a key. For a fault Tropo does not recognise, it needs one.
+
+One English command already works in the window and in the terminal: `install vlc`, with any program name. Any other English request goes to the AI model, if you have connected one, and the model is told to answer in Russian. We have not tested that route.
 
 | | |
 |---|---|
-| ![Окно «Тропо»: что он сделал и что можно отменить](docs/img/tropo.jpg) | ![Тропо считает на калькуляторе, на его мониторе видно, что он делает](docs/img/ruki.jpg) |
-| Окно «Тропо»: вся история, любое изменение можно отменить | Тропо работает, на мониторе видно, что он делает |
+| ![Tropo window with a trail of past changes: print service enabled, vlc installed, sound turned on, and a button to undo a step](docs/img/tropo.jpg) | ![Tropo at work: a calculator is open on its own small monitor, with a green cursor and the word "done"](docs/img/ruki.jpg) |
+| The Tropo window keeps the whole history. "Отменить этот шаг" means "undo this step" | Tropo tests programs on its own small screen, without network access or your files |
 
-## Что внутри
+## How do you undo a change?
 
-Коротко ниже, а полный список своего, с командами и путями к коду, в [docs/SVOYO.md](docs/SVOYO.md).
+```
+sudo tropo undo         undo the last change, no reboot
+sudo tropo undo 12      undo change number 12
+sudo tropo rollback     return the whole system to a snapshot, then reboot
+```
 
-- **Починка словами.** «Пропал звук», «принтер не печатает», «нет интернета»: частые поломки Тропо узнаёт сам, без нейросети и без сети.
-- **Программы словами.** «Поставь программу для монтажа» покажет несколько вариантов, «поставь vlc» сразу предложит установку. Телеграм, офис и браузер уже стоят.
-- **Малыш Тропо на столе.** Под ним поле: попроси открыть программу или папку, поставить таймер, убавить звук, поставить или удалить программу. Это он понимает сам, без ключа. С ключом от нейросети ещё и разговаривает, тогда твои слова уходят этому сервису. Над головой у него температура и нагрузка компьютера.
-- **Поручения.** Отдал просьбу и занимаешься своим. Мастера делают её по очереди, проверяют результат и пишут, что вышло. Несрочное можно отложить на ночь.
-- **Отмена.** Стало хуже, Тропо сам возвращает как было. Не понравилось тебе, отменяешь кнопкой или командой `sudo tropo undo`.
-- **Нейросеть на выбор.** Местная подбирается под твою память и видеокарту, качается только с твоего согласия и наружу ничего не отправляет. Есть ключи от сервисов, положи их в Кладовую: кончился один, работа продолжится на следующем. Такому сервису уходят твоя просьба и журналы, которые смотрит агент.
-- **Codex по твоему ключу.** Для сложных поломок. Сохранение и отмена те же.
-- **Рабочий стол KDE Plasma** в тёмно-зелёном стиле, по желанию. При первом входе «Знакомство» покажет, что заработает на твоём компьютере.
-- **Файлы из Windows.** Если Windows стоит на другом диске, «Знакомство» заберёт оттуда твои папки и закладки браузеров. С диска, на который ставишь систему, забирать будет нечего: он стирается целиком, поэтому скопируй своё заранее.
-- **Проекты канала одной командой.** `tropo get lepka3d` или `tropo get claude-calls-telegram`.
+Tropo compares the system before and after each change: failed services, network, DNS, package dependencies, free space. If something got worse, it puts the files back by itself. If the system does not boot, pick **Tropoklad OS snapshots** in the boot menu, enter any snapshot and run `sudo tropo rollback` with its number.
 
-Всё, кроме нашего пакета `tropoklad`, берётся из официальных репозиториев Arch и обновляется обычным `sudo pacman -Syu`. Сам пакет так пока не обновляется: новую версию скачай на странице [Releases](../../releases), там же написано, как поставить.
+Undo has limits. Home folders, AI models and logs are not part of the snapshots, so a rollback neither restores nor damages them. A cleaned package cache does not come back. Snapshots live on the same disk, so keep a separate backup of important files.
 
-## Тропо под Windows
+## Is it safe to let an AI agent repair Linux?
 
-Не готов менять систему, попробуй Тропо в своей Windows 10 или 11. Это один файл `Tropo.exe`, ставить ничего не надо. Открыл и пишешь обычными словами: «нет звука», «нет интернета», «мало места», «поставь vlc». Он смотрит, предлагает один шаг и ждёт «да», а «отмени» возвращает последний шаг в самой Windows. «Позови малыша»: сядет в угол экрана и будет под рукой. Не понял фразу сам, с твоего разрешения спросит через наш сервер стороннюю нейросеть, ключ для этого не нужен.
+AI models make mistakes, so the local model has no shell of its own. It picks an action from a [short list](src/tropo/actions.py), and code checks it. One item on the list is a shell command: the model can only propose it, you see the full text and decide.
 
-Скачать: [выпуск tropo-windows-0.2.1](../../releases/tag/tropo-windows-0.2.1). Как сверить файл, что умеет и чего нет: [windows/terminal/README.md](windows/terminal/README.md).
+- **On its own,** if you allowed it during installation, Tropo may restart a service, bring a config file back from a snapshot, install or reinstall an Arch package, and clean the package cache. Once a day it may also add one improvement from a [set reviewed by people](src/share/tweaks). That can install a package, turn on its service or write its settings, for example a size limit for system logs, and you can undo it. Daily system updates stay off unless you turn them on.
+- **After you say yes** it does what the model or the fault check proposes beyond that: removes packages, turns other services on or off, writes other config files, updates the system or runs a shell command.
+- **Closed to its file actions:** passwords and user accounts, sudo, PAM, SSH and other keys, saved network connections, `fstab`, the main GRUB settings file, mkinitcpio and Tropo's own limits. This does not cover every file that login and booting depend on. A shell command is not checked against this list, so read it before you agree.
 
-## Что проверено
+With `sudo tropo mode ask` Tropo suggests repairs and improvements and waits for your yes. It still puts back a change that was interrupted.
 
-Проверено в виртуальной машине: установка с нуля, починка, отмена, откат из меню загрузки, поручения, ключи сервисов, перенос файлов с диска Windows.
+**One door is open without a password.** The desktop character uses it to install and remove programs: it asks yes or no and takes a snapshot. The door itself does not see that question, so any program running under the computer owner's account can call it. That is why the list behind it is short: installing or removing a desktop program from the Arch repositories, restarting a known or failed service, and undoing the character's own last change. It is closed to guest accounts and to the network. [One command](docs/HOW.md#поговорить-с-малышом) (the page is in Russian) makes it ask for a password too.
 
-## Что ещё не готово
+Codex works differently. With your key it gets a command line with administrator rights. Home folders, Tropo's keys, saved Wi-Fi passwords and snapshots are hidden from it. This protects against mistakes and is not a wall: connected disks stay open, and commands it runs in your desktop session, for example to change the theme, can reach your files. Disconnect the disks it does not need before it starts. One command undoes its changes to system files and to the look of the desktop, but not to other files in your home folder or on other disks.
 
-- **Настоящие компьютеры и ноутбуки.** Не проверены: Wi-Fi, сон, батарея, видеокарты.
-- **Местная нейросеть.** Скачивается и включается. На слабом компьютере (4 ГБ памяти) она только отвечает, менять систему ей нельзя. Починку на тех, что крупнее, ещё не проверяли.
-- **Находки.** Список бесплатных нейросетей на рабочем столе. В разработке.
-- **Обновление нашего пакета.** Сам он не обновляется, новую версию ставят вручную со страницы [Releases](../../releases).
-- **Установка рядом с Windows и шифрование диска.** Пока нет.
-- **Secure Boot.** Надо выключать.
+More detail: [how it works](docs/en/HOW.md).
 
-Важные файлы держи в копии. Планы: [docs/PLAN.md](docs/PLAN.md).
+## Which local AI model will it use?
 
-## Попробовать
+None, until you agree to download it. Tropo picks the strongest model in its table that fits your memory and tells you the size first.
 
-1. Возьми свежий образ `.iso` на странице [Releases](../../releases). Если её нет, собери сам, это ниже.
-2. Создай виртуальную машину. На Windows для этого есть бесплатный [VirtualBox](https://www.virtualbox.org/wiki/Downloads), на Linux [virt-manager](https://virt-manager.org). Мы проверяли на QEMU, это основа virt-manager, в VirtualBox ещё не пробовали. Тип системы: Arch Linux (64-bit). Памяти 4 ГБ или больше, процессоров 2 или больше, диск от 25 ГБ, сеть и звук включены.
-3. Загрузись с образа и набери `tropo-install`. Он проверит компьютер, скажет, что не заработает, и задаст вопросы по-русски. До последнего вопроса диск не тронут. Потом скачается около 2 ГБ: при 50 Мбит/с это минут шесть. Пропал интернет, он подождёт и продолжит с того же места.
-4. Отключи образ в настройках машины или вынь флешку, иначе снова загрузится установщик. Перезагрузись и войди. Откроется «Знакомство», а без рабочего стола набери `tropo`.
-5. Попроси первое: в окне «Тропо» напиши «поставь vlc», введи пароль и нажми «Делай». Ключ и нейросеть для этого не нужны.
-
-На настоящий компьютер ставится так же, с флешки. Диск сотрётся целиком, вместе с Windows и файлами на нём. Secure Boot в BIOS надо выключить. Пусть флешку запишет твой ИИ-помощник: дай ему [docs/AGENT_INSTALL.md](docs/AGENT_INSTALL.md).
-
-| Нужно | Хватит | Удобно |
+| Your computer | Model in Ollama | Download |
 |---|---|---|
-| Процессор | x86-64 | любой за последние 10 лет |
-| Память | 4 ГБ | 16 ГБ |
-| Видеокарта | не нужна | от 8 ГБ памяти |
-| Диск | 25 ГБ | 60 ГБ и больше |
+| 4 GB of RAM | `qwen3.5:0.8b`, only answers, may not change the system | 1.3 GB |
+| 8 GB of RAM | `qwen3.5:2b` | 2.7 GB |
+| 12 GB of RAM or a graphics card with 5 GB | `qwen3.5:4b` | 3.3 GB |
+| graphics card with 8 GB | `qwen3.5:9b` | 6.6 GB |
+| graphics card with 24 GB | `qwen3.8:27b` | 17.7 GB |
 
-Какая модель достанется какому компьютеру, написано в [models.toml](src/share/models.toml).
+The rules are in [models.toml](src/share/models.toml). You can also store keys for cloud services with `tropo keys add`. When one runs out, the same conversation continues on the next. Such a service sees your request and the logs and config files the agent reads.
 
-## Команды
+## What else is inside
+
+- **Voice input.** Hold Win+H, speak Russian, release. Speech is recognised on the computer, and the recording is not sent anywhere. The recognised text is then handled like a typed request.
+- **Background jobs.** `tropo crew "поставь vlc"` hands over a task, and `--night` postpones it until night.
+- **Moving from Windows.** Tropo copies your folders, browser bookmarks and Thunderbird mail if Windows is on another disk. The disk you install to is erased, so copy your files first. [What is not copied](docs/en/FAQ.md#can-i-install-it-next-to-windows).
+- **Problem report.** `tropo report` writes one text file and removes the names, addresses, network names and keys it recognises. It is not sent anywhere. Read it before you send it to someone.
+
+Everything except our own packages comes from the official Arch repositories and is updated with the usual `sudo pacman -Syu`. The `tropoklad` package does not update itself yet: new versions are on the [Releases](../../releases) page. The full list of what we wrote, with links to the code, is in [docs/SVOYO.md](docs/SVOYO.md) (in Russian).
+
+## Tropo for Windows 10 and 11
+
+`Tropo.exe` is one file with nothing to install. You describe a problem, it looks, suggests one step and waits for a yes. "Undo" reverts the last step in Windows itself, except for deleted temporary files. If it does not understand a phrase, it can ask a third-party AI model through our server, with your permission and without a key. It also speaks Russian and has not been tested on a Windows in another language.
+
+Download: [release tropo-windows-0.2.1](../../releases/tag/tropo-windows-0.2.1). How to verify the file, what it can and cannot do: [Tropo for Windows](windows/terminal/README.en.md).
+
+## What has been tested, and what has not
+
+Tested in a virtual machine: installation from scratch, repair, undo, rollback from the boot menu, background jobs, service keys, copying files from a Windows disk.
+
+Not ready:
+
+- **Real computers and laptops.** Wi-Fi, sleep, battery and graphics cards have not been tested.
+- **Repair by the local model.** It downloads and starts. With 4 GB of RAM it only answers questions. Repair with the larger models has not been tested yet.
+- **Installation next to Windows, and disk encryption.** Not available.
+- **Secure Boot.** Not supported, turn it off.
+- **Finds.** A desktop list of free AI services, still in development.
+
+Plans: [docs/PLAN.md](docs/PLAN.md) (in Russian).
+
+## How to try it in a virtual machine
+
+1. Take the latest `.iso` from [Releases](../../releases). If there is none, build it yourself as shown below.
+2. Create a virtual machine: type Arch Linux (64-bit), 4 GB of RAM or more, 2 processors or more, a disk of at least 25 GB, network and sound on. We test on QEMU, which [virt-manager](https://virt-manager.org) uses. We have not tried [VirtualBox](https://www.virtualbox.org/wiki/Downloads) yet.
+3. Boot the image and type `tropo-install`. The installer is in Russian. It asks for the disk, a user name, a password twice, a computer name, a time zone, whether to install KDE Plasma, and whether Tropo may repair things on its own. Answer the last two with `y` or `n`. Nothing is written until you type the disk name again to confirm. Then it downloads about 2 GB.
+4. Detach the image, reboot and log in. A welcome window opens. Without a desktop, type `tropo`.
+5. Ask for something: type `install vlc` in the Tropo window, enter your password and press "Делай" ("do it").
+
+A real computer is installed the same way from a USB stick. The disk is erased completely, together with Windows and every file on it. Your own AI assistant can prepare the stick: give it [docs/AGENT_INSTALL.md](docs/AGENT_INSTALL.md).
+
+## Commands
 
 ```
-tropo                      как дела у системы
-tropo pc                   что за компьютер и что на нём заработает
-tropo do «пропал звук»     сказать словами, что сделать
-tropo chat                 то же разговором
-tropo crew «поставь vlc»   поручить и заняться своим; --night отложит на ночь
-tropo ask почему шумит     спросить, ничего не меняя
-tropo changes              что агент менял и зачем
-tropo report «не работает» отчёт о поломке без личного, один файл в домашней папке
-sudo tropo undo            отменить последнее изменение, сразу
-sudo tropo rollback        вернуть всю систему к снимку, после перезагрузки
-tropo tweaks               приколюшки
-tropo get                  проекты канала
-tropo move                 забрать файлы и закладки из Windows с другого диска
-tropo keys                 ключи нейросетей: кончился один, агент берёт следующий
-tropo keys add             добавить ключ
-tropo gate on              дать эти ключи другим программам на компьютере
-sudo tropo mode ask        агент только предлагает, сам ничего не трогает
+tropo                      how the system is doing
+tropo pc                   what this computer is and what will run on it
+tropo do "поставь vlc"     say what to do
+tropo chat                 a conversation, needs an AI model
+tropo ask "..."            ask without changing anything, needs an AI model
+tropo crew "..."           hand over a job; --night postpones it
+tropo changes              what was changed and why
+tropo report "..."         problem report; personal data it recognises is removed
+sudo tropo undo            undo the last change
+sudo tropo rollback        return the whole system to a snapshot, after a reboot
+tropo tweaks               small optional improvements
+tropo get                  install our other projects
+tropo move                 copy files, bookmarks and mail from Windows on another disk
+tropo keys                 keys for AI services
+tropo gate on              let other programs on this computer use those keys
+sudo tropo mode ask        suggest repairs, wait for your yes
 ```
 
-Система не загружается? В меню загрузки выбери **Tropoklad OS snapshots**, зайди в любой снимок и набери `sudo tropo rollback` с его номером.
+Command names are English. Their output is Russian.
 
-## Почему агенту не страшно дать систему
+## Build the ISO yourself
 
-Нейросеть ошибается, поэтому местная не получает командную строку. Она выбирает действие из [короткого списка](src/tropo/actions.py), а код проверяет каждое.
-
-- **Сам, без тебя,** агент может перезапустить службу, вернуть файл настроек из снимка, поставить или переустановить пакет из Arch, почистить кэш пакетов. Приколюшки он берёт только из проверенных людьми файлов.
-- **Только с твоего согласия** удаляет пакеты, включает и выключает службы, пишет настройки, выполняет команды.
-- **Никогда** не трогает пароли, вход, права, загрузчик и собственные ограничения.
-
-**Одна дверь открыта без пароля.** Через неё малыш на столе ставит и удаляет программы: спрашивает «Да или нет», делает снимок. Сама дверь этого вопроса не видит: её может позвать любая программа, запущенная от имени хозяина компьютера. Поэтому за ней только то, что можно вернуть: поставить или удалить программу с окном из репозиториев Arch, перезапустить знакомую или упавшую службу, отменить последнее изменение малыша. Гостю и по сети она закрыта. Хочешь, чтобы и она спрашивала пароль, хватит [одной команды](docs/HOW.md#поговорить-с-малышом).
-
-Codex по твоему ключу работает иначе: командная строка у него есть, но твои файлы, ключи и пароли от него закрыты, а всю его работу отменяет одна команда.
-
-Домашние папки, нейросети и журналы в снимки не входят: откат их не вернёт и не испортит. Очистку кэша пакетов отменить тоже нельзя. Подробно в [docs/HOW.md](docs/HOW.md).
-
-## Менять под себя и развивать вместе
-
-Обои, цвета, малыш и свои игры: [docs/MODS.md](docs/MODS.md). Собирать систему для этого не нужно.
-
-Начать можно с приколюшки: это один файл на 10 строк. Как прислать, написано в [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Собрать образ самому
-
-На Arch Linux:
+On Arch Linux:
 
 ```
 sudo pacman -S --needed archiso base-devel python
 sudo iso/build.sh
 ```
 
-На любом другом Linux с Docker:
+On any other Linux with Docker:
 
 ```
 docker run --rm --privileged -v "$PWD:/repo" archlinux/archlinux:latest bash -c \
   'pacman -Syu --noconfirm archiso base-devel python && /repo/iso/build.sh'
 ```
 
-Образ появится в папке `out`.
+The image appears in the `out` folder.
 
-## Лицензия
+## Documentation
 
-[MIT](LICENSE): бери, меняй, раздавай, продавай, хоть в своём закрытом проекте. Условие одно: сохрани текст лицензии и строку об авторе.
+- [How it works](docs/en/HOW.md): snapshots, the list of allowed actions, health checks, network use
+- [FAQ](docs/en/FAQ.md)
+- [Tropo for Windows](windows/terminal/README.en.md)
+- In Russian: [full description](README.ru.md), [internals](docs/HOW.md), [changing the look and adding games](docs/MODS.md), [how to contribute](CONTRIBUTING.md)
 
-Пакеты Arch и модели нейросетей, которые ставит система, живут по своим лицензиям.
+The easiest contribution is a tweak: one file of about ten lines.
 
-Тропоклад OS сделана на основе Arch Linux, но не связана с проектом Arch Linux и не одобрена им.
+## License
+
+[MIT](LICENSE). Use it, change it, share it, sell it, also in a closed project. Keep the license text and the copyright line. Arch packages and AI models have their own licenses.
+
+Tropoklad OS is based on Arch Linux but is not affiliated with or endorsed by the Arch Linux project.

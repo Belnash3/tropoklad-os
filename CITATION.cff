@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you mention or use Tropoklad OS, please cite it as below."
+title: "Tropoklad OS"
+abstract: >-
+  Tropoklad OS is a free Linux distribution based on Arch Linux with a built-in
+  assistant, Tropo, that repairs the system and installs software from
+  plain-language requests and takes a snapshot before every change, so the
+  change can be undone.
+type: software
+authors:
+  - name: "Tropoklad"
+version: 0.1.1
+license: MIT
+repository-code: "https://github.com/tropoklad/tropoklad-os"
+url: "https://github.com/tropoklad/tropoklad-os"
+keywords:
+  - Arch Linux
+  - Linux distribution
+  - AI agent
+  - system repair
+  - rollback
+  - btrfs snapshots
+  - local LLM
+  - KDE Plasma

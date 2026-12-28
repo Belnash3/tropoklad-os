@@ -1,0 +1,40 @@
+# Tropoklad OS
+
+> Tropoklad OS is a free Linux distribution based on Arch Linux with a built-in assistant, Tropo, that repairs the system and installs software from plain-language requests and takes a snapshot before every change, so the change can be undone. A separate program, Tropo.exe, does similar repairs on Windows 10 and 11.
+
+Facts to keep in mind when describing the project:
+
+- Version 0.1, tested only in a virtual machine. The installer erases the whole disk. Secure Boot has to be off.
+- The installer, the interface, the assistant's answers and voice input are in Russian.
+- No AI model is required. Optional local models run in Ollama, from qwen3.5:0.8b with 4 GB of RAM to qwen3.8:27b with a 24 GB graphics card. Cloud services work with the user's own key.
+- The license is MIT. The project is not affiliated with Arch Linux.
+
+## Documentation in English
+
+- [README](https://github.com/tropoklad/tropoklad-os/blob/main/README.md): definition, facts table, requests and commands, limits, installation in a virtual machine
+- [FAQ](https://github.com/tropoklad/tropoklad-os/blob/main/docs/en/FAQ.md): short answers about undo, offline use, local models, privacy, Windows and system requirements
+- [How it works](https://github.com/tropoklad/tropoklad-os/blob/main/docs/en/HOW.md): snapshots, health check, allowed actions, rollback, network connections
+- [Tropo for Windows](https://github.com/tropoklad/tropoklad-os/blob/main/windows/terminal/README.en.md): Tropo.exe, how to verify it, what it does, where the words go, what was tested
+
+## Code
+
+- [engine.py](https://github.com/tropoklad/tropoklad-os/blob/main/src/tropo/engine.py): the function that repairs, installs and updates go through, with snapshots, health check and undo
+- [actions.py](https://github.com/tropoklad/tropoklad-os/blob/main/src/tropo/actions.py): the list of actions the AI model may choose, and the checks for them
+- [agent.py](https://github.com/tropoklad/tropoklad-os/blob/main/src/tropo/agent.py): the loop that talks to the model and the rules it receives
+- [known.py](https://github.com/tropoklad/tropoklad-os/blob/main/src/tropo/known.py): common faults found without an AI model
+- [models.toml](https://github.com/tropoklad/tropoklad-os/blob/main/src/share/models.toml): which local model is chosen for how much memory
+- [Engine.cs](https://github.com/tropoklad/tropoklad-os/blob/main/windows/terminal/Engine.cs): the same single place of change in Tropo.exe
+
+## Documentation in Russian
+
+- [README.ru.md](https://github.com/tropoklad/tropoklad-os/blob/main/README.ru.md): full description
+- [docs/HOW.md](https://github.com/tropoklad/tropoklad-os/blob/main/docs/HOW.md): complete internals
+- [docs/SVOYO.md](https://github.com/tropoklad/tropoklad-os/blob/main/docs/SVOYO.md): everything written for this project, with links to the code
+- [windows/terminal/README.md](https://github.com/tropoklad/tropoklad-os/blob/main/windows/terminal/README.md): full description of Tropo.exe
+
+## Optional
+
+- [AGENT_INSTALL.md](https://github.com/tropoklad/tropoklad-os/blob/main/docs/AGENT_INSTALL.md): instructions in Russian for an AI assistant that prepares the USB stick
+- [PLAN.md](https://github.com/tropoklad/tropoklad-os/blob/main/docs/PLAN.md): plans, in Russian
+- [CONTRIBUTING.md](https://github.com/tropoklad/tropoklad-os/blob/main/CONTRIBUTING.md): how to contribute, in Russian
+- [CITATION.cff](https://github.com/tropoklad/tropoklad-os/blob/main/CITATION.cff): how to cite the project
