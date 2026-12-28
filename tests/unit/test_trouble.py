@@ -69,7 +69,7 @@ CASES = [
 
 class Trouble(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(base.os, 'geteuid', return_value=1000))
+        self.enterContext(patch.object(base.os, 'geteuid', return_value=os.getuid() or 1000))
         self.calls = []
         self.answers = {}
         self.enterContext(patch.object(base, 'sh', self.command))
