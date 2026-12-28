@@ -56,6 +56,8 @@ yes_no() { # yes_no ключ вопрос
     done
 }
 
+# На экране входа раскладка английская: русскую букву в пароле там не набрать.
+ok_password() { local LC_ALL=C; [[ $1 =~ ^[[:print:]]+$ && $1 != *:* && $1 == *[![:space:]]* ]]; }
 ok_user() { [[ $1 =~ ^[a-z][a-z0-9_-]{0,30}$ && $1 != root ]] && ! getent passwd "$1" >/dev/null; }
 ok_host() { [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; }
 ok_tz() { [[ $1 =~ ^[A-Za-z0-9_+/-]+$ && -f /usr/share/zoneinfo/$1 ]]; }
@@ -99,14 +101,15 @@ if [[ $ask_all == yes ]]; then
     [[ -n $(disks) ]] || die "Не нашёл диска хотя бы на 20 ГБ."
     while read -r d; do lsblk -dno NAME,SIZE,MODEL "/dev/$d"; done < <(disks)
     echo
-    A[disk]=$(disks | head -1)
+    # Один диск: подставляем его. Несколько: человек пишет имя сам, по привычке нажатый Enter чужой диск не выберет.
+    [[ $(disks | wc -l) != 1 ]] || A[disk]=$(disks)
     ask disk "На какой диск ставить" ok_disk
     ask user "Имя пользователя латиницей" ok_user
     while :; do
-        read -rsp "Пароль (на экране он не появится, так и надо): " "A[password]"; echo
-        read -rsp "Ещё раз: " p2; echo
-        [[ -n ${A[password]} && ${A[password]} == "$p2" && ${A[password]} != *:* ]] && break
-        echo "${y}  Пароли разные, пустые или с двоеточием.${n}"
+        IFS= read -rsp "Пароль (на экране он не появится, так и надо): " "A[password]"; echo
+        IFS= read -rsp "Ещё раз: " p2; echo
+        ok_password "${A[password]}" && [[ ${A[password]} == "$p2" ]] && break
+        echo "${y}  Пароли разные или не подходят. Можно английские буквы, цифры и знаки, кроме двоеточия.${n}"
     done
     ask host "Имя компьютера" ok_host
     ask tz "Часовой пояс, например Asia/Yekaterinburg" ok_tz
@@ -129,7 +132,7 @@ if [[ $ask_all == yes ]]; then
 fi
 ok_disk "${A[disk]}" || die "Диск ${A[disk]:-не указан} не подходит."
 ok_user "${A[user]}" || die "Имя пользователя не подходит."
-[[ -n ${A[password]} ]] || die "Нет пароля."
+ok_password "${A[password]}" || die "Нужен пароль: английские буквы, цифры и знаки, кроме двоеточия."
 if ! ok_host "${A[host]}" || ! ok_tz "${A[tz]}"; then die "Имя компьютера или часовой пояс не подходят."; fi
 [[ ${A[mode]} =~ ^(auto|ask|off)$ && ${A[desktop]} =~ ^(yes|no)$ ]] || die "mode: auto, ask или off; desktop: yes или no."
 
@@ -266,10 +269,14 @@ sys grub-mkconfig -o /boot/grub/grub.cfg
 sys snapper --no-dbus -c root create --description "clean install" --userdata important=yes
 sys grub-mkconfig -o /boot/grub/grub.cfg
 
-step "Готово"
+# «Готово» говорим, только когда всё нужное для включения лежит на диске и диск отпущен.
+for f in boot/vmlinuz-linux boot/initramfs-linux.img boot/grub/grub.cfg efi/EFI/BOOT/BOOTX64.EFI; do
+    [[ -s $MNT/$f ]] || die "На диске нет $f, система не включится. Флешку не вынимай, запусти tropo-install ещё раз."
+done
 cp /var/log/tropo-install.log $MNT/var/log/ || true
 rm $MNT/var/cache/pacman/pkg/$UNDONE
 sync
 umount -R $MNT
+step "Готово"
 echo "Вытащи флешку, а в виртуальной машине отключи образ. Потом перезагрузись: ${b}reboot${n}"
 echo "Начать: ${b}tropo${n}. Местную нейросеть агент скачает, только если скажешь"

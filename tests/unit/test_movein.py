@@ -192,16 +192,17 @@ class Move(unittest.TestCase):
         with patch.object(m, "attributes", side_effect=lambda p: 0x401620 if p.name == "облако" else 0x420):
             rows = self.scan()
         m.transfer(rows, self.home)
-        errors, cloud = m.details(rows)
-        self.assertIn("1 файл", errors)
-        self.assertIn("Только в облаке", cloud)
+        errors, cloud, hint = m.details(rows)
+        self.assertIn("прочитать или записать: 1.", errors)
+        self.assertIn("Только в облаке: 1.", cloud)
+        self.assertIn("OneDrive", hint)
         self.assertTrue(m.report(rows, self.home))
         listed = (self.home / m.REPORT).read_text()
         self.assertIn("Users/Вера/OneDrive/Документы/облако", listed)
         self.assertIn("Users/Вера/Documents/нет", listed)
         self.assertNotIn("дома", listed)
         self.assertFalse(m.report([], self.home))
-        self.assertFalse((self.home / m.REPORT).exists())
+        self.assertEqual((self.home / m.REPORT).read_text(), listed)     # прежний список не стираем
         self.assertEqual((self.out / "OneDrive/дома").read_text(), "есть")
 
     def test_bookmarks(self):
@@ -221,7 +222,7 @@ class Move(unittest.TestCase):
                 (path / "Bookmarks").write_text("{" if browser == "Edge" else json.dumps(data))
         before = self.snapshot()
         rows = self.scan()
-        self.assertEqual(set(rows[-1].browsers), set(m.BROWSERS))
+        self.assertEqual(set(next(s for s in rows if s.title == "Закладки").browsers), set(m.BROWSERS))
         m.transfer(rows, self.home)
         page = (self.out.parent / "Закладки/Закладки.html").read_text()
         self.assertIn("Один", page)
@@ -240,7 +241,7 @@ class Move(unittest.TestCase):
         (self.user / "Videos/фильм").touch()
         self.enterContext(patch.object(m.os, "geteuid", return_value=1000))
         self.enterContext(patch.object(m.pwd, "getpwuid", return_value=Mock(pw_dir=str(self.home))))
-        self.enterContext(patch.object(m, "mounted", side_effect=lambda _: nullcontext({"disk": self.win})))
+        self.enterContext(patch.object(m, "mounted", side_effect=lambda *_: nullcontext({"disk": self.win})))
         with redirect_stdout(io.StringIO()) as output:
             self.assertEqual(cli.main(["move", "--json"]), 0)
         result = json.loads(output.getvalue())

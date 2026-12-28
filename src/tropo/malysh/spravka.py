@@ -1,6 +1,7 @@
 """Местная справка о Тропоклад OS: ответы лежат в системе, ни ключ, ни сеть не нужны.
 
 Ищем статью по словам вопроса: терпим опечатки, другую раскладку и разговорные слова (spravka_slova.json).
+Как об этом спрашивают люди, лежит в spravka_frazy.json: статья тем ближе, чем чаще слово вопроса встречается в её фразах.
 Точный вопрос из справки отвечает сам. Похожие статьи отдаём нейросети, а без неё показываем человеку на выбор.
 """
 import json
@@ -38,7 +39,7 @@ def _grams(word: str) -> set[str]:
 
 
 class Book:
-    def __init__(self, rows: list[dict], words: dict):
+    def __init__(self, rows: list[dict], words: dict, phrases: dict[str, list[str]] | None = None):
         self.stop, self.ends, self.keep = set(words["stop"].split()), words["ends"].split(), set(words["keep"].split())
         self.phrases = [(re.compile(rf"\b(?:{many})\b"), one) for one, many in words["phrases"].items()]
         groups = [group.split() for group in words["same"]]
@@ -46,14 +47,16 @@ class Book:
         self.answers = {row["id"]: row for row in rows}
         self.docs, self.exact, count = [], {}, {}
         for row in rows:
+            often = {}
             asked = [self._field(q) for q in row["voprosy"]]
-            told = self._field(row["otvet"])
-            every = set().union(*asked)
-            for word in every | told:
+            for field in asked + [self._field(q) for q in (phrases or {}).get(row["id"], ())]:
+                for word in field:
+                    often[word] = often.get(word, 0) + 1
+            for word in often:
                 count[word] = count.get(word, 0) + 1
             for question in asked:             # на один и тот же вопрос две статьи: сами не отвечаем
                 self.exact[question] = None if self.exact.get(question, row["id"]) != row["id"] else row["id"]
-            self.docs.append((row["id"], asked, every, told))
+            self.docs.append((row["id"], often))
         self.weight = {word: int(100 * math.log(1 + len(rows) / n)) for word, n in count.items()}
         self.forms = {form: word for form, word in self.forms.items() if word in count}
         self.grams = {}
@@ -116,14 +119,10 @@ class Book:
         if not weights.keys() - {"не", "нет", "без"}:
             return []
 
-        def score(field) -> int:
-            return sum(n for word, n in weights.items() if word in field)
-
         found = []
-        for name, asked, every, told in self.docs:
-            total = score(every)
-            value = 3 * total + 2 * score(told) + (max(60 * score(q) // (8 + len(q)) for q in asked) if total else 0)
-            if value:
+        for name, often in self.docs:
+            # Второе и третье повторение слова во фразах уже почти ничего не добавляют.
+            if value := sum(n * often[word] // (often[word] + 2) for word, n in weights.items() if word in often):
                 found.append((-value, len(found), name))
         return [self.answers[name] for _, _, name in sorted(found)[:limit]]
 
@@ -138,8 +137,7 @@ class Book:
 
 @cache
 def book() -> Book:
-    return Book(json.loads((HERE / "spravka.json").read_text(encoding="utf-8")),
-                json.loads((HERE / "spravka_slova.json").read_text(encoding="utf-8")))
+    return Book(*(json.loads((HERE / f"spravka{part}.json").read_text(encoding="utf-8")) for part in ("", "_slova", "_frazy")))
 
 
 def asks(text: str) -> bool:

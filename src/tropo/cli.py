@@ -942,7 +942,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--note", action="store_true", help=argparse.SUPPRESS)
     add("club", cmd_club, "лента клуба по личному ключу; off, чтобы отключить").add_argument(
         "what", nargs="?", choices=["off", "pull"])
-    s = add("move", lambda a: movein.run(a), "забрать файлы и закладки из Windows")
+    s = add("move", lambda a: movein.run(a), "забрать файлы, почту и закладки из Windows")
     s.add_argument("--go", nargs="*", metavar="НОМЕР", help="выбрать разделы и скопировать")
     s.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--mount", action="store_true", help=argparse.SUPPRESS)

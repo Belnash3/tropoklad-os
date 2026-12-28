@@ -48,14 +48,18 @@ QQC.ApplicationWindow {
     property bool looking: false
     property var migration: null
     property string moveJob: ""
+    property bool moveWarning: false
     property string moveText: ""
     property var picked: []
     property bool expanded: false
 
     function openWindows() {
         expanded = !expanded;
-        if (!expanded || looking || migration?.rows?.length)
+        if (!expanded || looking)
             return;
+        migration = null;
+        picked = [];
+        moveWarning = false;
         looking = true;
         moveText = "Смотрю, что есть на диске. Он открывается только для чтения.";
         mover.connectSource("tropo move --json");
@@ -64,6 +68,7 @@ QQC.ApplicationWindow {
     function copyWindows() {
         if (moveJob || !picked.length)
             return;
+        moveWarning = false;
         moveJob = String(Date.now()) + Math.floor(Math.random() * 1e6);
         moveText = "Проверяю выбранные папки…";
         mover.connectSource("tropo move --json --job " + moveJob + " --go " + picked.join(" "));
@@ -81,6 +86,8 @@ QQC.ApplicationWindow {
             }
             let result = null;
             try { result = JSON.parse(data.stdout); } catch (e) {}
+            if (source !== "tropo move --look")
+                root.moveWarning = !result || !!result.warning;
             if (source === "tropo move --look") {
                 root.windowsDisk = !!result?.found;
             } else if (source === "tropo move --json") {
@@ -698,7 +705,7 @@ QQC.ApplicationWindow {
                 RowLayout {
                     Sign { source: "disk.svg" }
                     Key {
-                        text: "Забрать файлы из Windows"
+                        text: root.expanded ? "Скрыть перенос" : "Забрать файлы из Windows"
                         enabled: !root.moveJob && !root.looking
                         onClicked: root.openWindows()
                     }
@@ -740,7 +747,7 @@ QQC.ApplicationWindow {
                         id: moved
                         text: root.moveText
                         visible: !!text
-                        color: root.mint
+                        color: root.moveWarning ? root.wrong : root.mint
                         onHeightChanged: Qt.callLater(root.bring, moved)
                     }
                 }

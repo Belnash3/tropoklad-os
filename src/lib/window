@@ -13,7 +13,11 @@
 # Окно можно закрыть посреди работы: агент продолжит, а новое окно подхватит разговор.
 umask 077
 dir=${XDG_RUNTIME_DIR:?}/tropo-window
-[[ -d $dir ]] || mkdir -p "$dir"
+if [[ $1 == move-* ]]; then
+    [[ -d $dir && ! -L $dir && ! -L $XDG_RUNTIME_DIR ]] || exit 1
+else
+    [[ -d $dir ]] || mkdir -p "$dir"
+fi
 # Окно этого вида уже открыто: поднять его. KWin ищем по номеру процесса, заголовки бывают одинаковые.
 raise() { # raise ВИД ЗАГОЛОВОК
     local pid id kwin=(busctl --user --json=short call org.kde.KWin)
@@ -36,7 +40,8 @@ screen)
 move-read|move-stop)
     [[ $2 =~ ^[0-9]{1,30}$ ]] || exit 1
     if [[ $1 == move-stop ]]; then
-        touch "$dir/move-$2.stop"
+        [[ -f $dir/move-$2 && ! -L $dir/move-$2 ]] || exit 1
+        ln -sT -- "move-$2" "$dir/move-$2.stop" 2>/dev/null
     else
         tail -n 1 "$dir/move-$2" 2>/dev/null
     fi

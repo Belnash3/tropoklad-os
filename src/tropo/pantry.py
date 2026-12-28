@@ -22,6 +22,7 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import oblako
 from .base import LIB, STATE, TropoError, sh, wake_crew
 
 before_request: ContextVar[Callable[[], None]] = ContextVar("before_request", default=lambda: None)
@@ -537,33 +538,53 @@ def _tokens(usage) -> int | None:
     return None
 
 
-def request(row: Service, messages: list[dict[str, str]], schema: dict | None, timeout: float,
-            valid: Callable[[str], bool] | None = None) -> str | None:
-    """Одно соединение без перенаправлений. Текст ошибок сервиса человеку не показываем: в нём бывает ключ."""
-    # До _save на копии лежит только расход этого запроса.
-    row.usage_day, row.tokens = "", None
+@contextmanager
+def post(row, path, body, deadline, connection, encode, *, gate=False):
+    """Общий срок на ответ и повторы после отказа в конкретном поле. Перенаправлений нет."""
     _validate(row.url, row.key)
     url = urlsplit(row.url)
+    headers = {"Content-Type": "application/json"}
+    if row.key or gate:
+        headers["Authorization"] = f"Bearer {row.key}"
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        conn = connection(url.hostname, url.port, timeout=left)
+        try:
+            conn.connect()
+            # HTTP/1.0 может закрыть исходный сокет уже при чтении заголовков.
+            with socket.socket(fileno=os.dup(conn.sock.fileno())) as guard:
+                timer = threading.Timer(max(0, deadline - time.monotonic()), _stop, args=(guard,))
+                timer.start()
+                try:
+                    conn.request("POST", url.path.rstrip("/") + path, encode(body), headers)
+                    with conn.getresponse() as response:
+                        if (response.status == 400 and url.hostname == "api.openai.com"
+                                and oblako.adjust(row, path, body, response.read(4096))):
+                            continue
+                        yield response
+                        return
+                finally:
+                    timer.cancel()
+        finally:
+            conn.close()
+
+
+def request(row: Service, messages: list[dict[str, str]], schema: dict | None, timeout: float,
+            valid: Callable[[str], bool] | None = None) -> str | None:
+    """Текст ошибок сервиса человеку не показываем: в нём бывает ключ."""
+    # До _save на копии лежит только расход этого запроса.
+    row.usage_day, row.tokens = "", None
+    url = urlsplit(row.url)
     connection = HTTPSConnection if url.scheme == "https" else HTTPConnection
-    conn = connection(url.hostname, url.port, timeout=timeout)
     body = {"model": row.model, "messages": messages, "temperature": 0.2, "max_tokens": 1500}
     if schema:
         body["response_format"] = {"type": "json_object"}
-    headers = {"Content-Type": "application/json"}
-    if row.key:
-        headers["Authorization"] = f"Bearer {row.key}"
-    # Таймаут сокета ограничивает только паузы. Таймер прервёт и медленную выдачу.
+    path, body = oblako.prepare(row, body)
     deadline = time.monotonic() + timeout
-    timer = None
-    guard = None
     try:
-        conn.connect()
-        # HTTP/1.0 может закрыть исходный сокет уже при чтении заголовков.
-        guard = socket.socket(fileno=os.dup(conn.sock.fileno()))
-        timer = threading.Timer(max(0, deadline - time.monotonic()), _stop, args=(guard,))
-        timer.start()
-        conn.request("POST", url.path.rstrip("/") + "/chat/completions", json.dumps(body).encode(), headers)
-        with conn.getresponse() as response:
+        with post(row, path, body, deadline, connection, lambda data: json.dumps(data).encode()) as response:
             left = response.getheader("x-ratelimit-remaining-requests", "")
             row.remaining = int(left) if re.fullmatch(r"[0-9]{1,18}", left) else None
             if response.status != 200:
@@ -574,6 +595,8 @@ def request(row: Service, messages: list[dict[str, str]], schema: dict | None, t
             if len(raw) > MAX_RESPONSE or time.monotonic() >= deadline:
                 raise ValueError
             result = json.loads(raw)
+            if path == oblako.RESPONSES:
+                result = oblako.answer(result, row)
             after_response.get()(body, result)
             if isinstance(result, dict) and (tokens := _tokens(result.get("usage"))) is not None:
                 row.usage_day, row.tokens = date.today().isoformat(), tokens
@@ -585,12 +608,6 @@ def request(row: Service, messages: list[dict[str, str]], schema: dict | None, t
     except (OSError, HTTPException, ValueError, KeyError, IndexError, TypeError, RecursionError, OverflowError):
         _failed(row, 0, None)
         return None
-    finally:
-        if timer is not None:
-            timer.cancel()
-        if guard is not None:
-            guard.close()
-        conn.close()
 
 
 def _save(row: Service, used: bool = False) -> None:

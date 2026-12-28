@@ -26,6 +26,12 @@ class Pages(unittest.TestCase):
                 self.assertEqual(self.names.get(self.book.answer(question)), row["id"], question)
                 self.assertEqual(self.names.get(self.book.answer(question.capitalize() + "?")), row["id"], question)
 
+    def test_every_page_has_phrases(self):
+        phrases = json.loads((spravka.HERE / "spravka_frazy.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(phrases), [row["id"] for row in self.rows])
+        blind = {ask["text"].casefold() for ask in BLIND}
+        self.assertFalse([p for many in phrases.values() for p in many if p.casefold() in blind])     # иначе проверка ниже врёт
+
     def test_blind_questions(self):
         found = first = 0
         for ask in BLIND:
@@ -34,8 +40,8 @@ class Pages(unittest.TestCase):
             near = [row["id"] for row in self.book.search(ask["text"], 12)]
             found += bool(set(near) & set(ask["id"]))
             first += bool(set(near[:3]) & set(ask["id"]))
-        self.assertGreaterEqual(found, 230)    # из 280
-        self.assertGreaterEqual(first, 188)
+        self.assertGreaterEqual(found, 270)    # из 280
+        self.assertGreaterEqual(first, 262)
 
     def test_advice_works(self):
         """Советуем написать малышу фразу: он обязан её понять сам."""

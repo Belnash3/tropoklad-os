@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from datetime import date
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -16,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import codex, keys, pantry
+from . import codex, keys, oblako, pantry
 from .base import TropoError, load_config, sh
 
 HOST = "127.0.0.1"
@@ -94,9 +95,12 @@ class Budget:
         pantry._write(self.path, {"day": day, "tokens": usage(self.path) + delta}, 0o644)
 
     @contextmanager
-    def reserve(self, body):
+    def reserve(self, body, outgoing=None):
         # До отправки оставляем запас на вход и весь разрешённый ответ. При обрыве запас списан.
-        amount = len(encode(body)) + body.get("max_completion_tokens", body.get("max_tokens", ANSWER))
+        size = len(encode(body))
+        if outgoing is not None and outgoing is not body:
+            size = max(size, len(encode(outgoing)))
+        amount = size + body.get("max_completion_tokens", body.get("max_tokens", ANSWER))
         with self.lock:
             day = today()
             if usage(self.path) + amount > self.limit:
@@ -126,6 +130,7 @@ class Server(ThreadingHTTPServer):
         self.services = {r["id"]: (r["url"], r["key"]) for r in rows}
         self.secrets = [key for _, key in self.services.values() if key]
         self.tail = max(map(len, self.secrets), default=1)
+        self.history = oblako.History()
         self.budget = Budget(home / "usage.json", daily)
         self.slots = threading.BoundedSemaphore(parallel)
         self.clients = threading.BoundedSemaphore(parallel + 6)
@@ -169,26 +174,10 @@ class Server(ThreadingHTTPServer):
         pass
 
 
-@contextmanager
-def upstream(row, body):
-    pantry._validate(row.url, row.key)
-    url = urlsplit(row.url)
-    connection = HTTPSConnection if url.scheme == "https" else HTTPConnection
-    conn = connection(url.hostname, url.port, timeout=pantry.TIMEOUT)
-    try:
-        conn.connect()
-        with socket.socket(fileno=os.dup(conn.sock.fileno())) as guard:
-            timer = threading.Timer(pantry.TIMEOUT, pantry._stop, args=(guard,))
-            timer.start()
-            try:
-                headers = {"Authorization": f"Bearer {row.key}", "Content-Type": "application/json"}
-                conn.request("POST", url.path.rstrip("/") + "/chat/completions", encode(body), headers)
-                with conn.getresponse() as response:
-                    yield response
-            finally:
-                timer.cancel()
-    finally:
-        conn.close()
+def upstream(row, body, path):
+    connection = HTTPSConnection if urlsplit(row.url).scheme == "https" else HTTPConnection
+    deadline = time.monotonic() + pantry.TIMEOUT
+    return pantry.post(row, path, body, deadline, connection, encode, gate=True)
 
 
 def fragments(value):
@@ -295,9 +284,12 @@ class Handler(BaseHTTPRequestHandler):
             if row.state != pantry.LIVE:
                 continue
             body["model"] = row.model
-            with self.server.budget.reserve(body) as charge:
+            path, outgoing = oblako.prepare(row, body, self.server.history)
+            if path == oblako.RESPONSES and len(encode(outgoing)) > MAX_BODY:
+                return 413, "Запрос больше 1 МиБ."
+            with self.server.budget.reserve(body, outgoing) as charge:
                 try:
-                    with upstream(row, body) as response:
+                    with upstream(row, outgoing, path) as response:
                         if response.status != 200:
                             charge[0] = 0
                             if response.status in (400, 422):
@@ -305,7 +297,8 @@ class Handler(BaseHTTPRequestHandler):
                             spent = response.status == 429 and pantry._spent(response.read(4096))
                             pantry._failed(row, response.status, response.getheader("Retry-After"), spent)
                         else:
-                            return self.forward(response, body.get("stream"), charge)
+                            source = row if path == oblako.RESPONSES else None
+                            return self.forward(response, body.get("stream"), charge, source)
                 except (HTTPException, OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
                     if self.started:
                         return 502, "Поток оборвался."
@@ -313,8 +306,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.failed(row)
         return 503, "Нет доступных сервисов в Кладовой."
 
-    def checked(self, raw, charge):
-        data = json.loads(raw)
+    def checked(self, data, charge):
         if not isinstance(data, dict) or "error" in data or not isinstance(data.get("choices"), list):
             raise ValueError
         self.safe(encode(data).decode())
@@ -325,33 +317,31 @@ class Handler(BaseHTTPRequestHandler):
             charge[0] = tokens
         return data
 
-    def forward(self, response, stream, charge):
+    def forward(self, response, stream, charge, source):
         left = pantry.MAX_RESPONSE
         if not stream:
             raw = response.read(left + 1)
             if len(raw) > left or response.length:
                 raise ValueError
-            data = self.checked(raw, charge)
+            data = json.loads(raw)
+            if source:
+                data = oblako.answer(data, source, self.server.history)
+            self.checked(data, charge)
             if not data["choices"]:
                 raise ValueError
             return 200, data
         tails = {}
-        while line := response.readline(left + 1):
-            left -= len(line)
-            if left < 0:
-                raise ValueError
-            if not line.strip() or line.startswith((b":", b"id:", b"event:", b"retry:")):    # служебные строки SSE
-                continue
-            if not line.startswith(b"data:"):
-                raise ValueError
-            payload = line[5:].strip()
-            if payload == b"[DONE]" and self.started:
-                return 200, None
-            data = self.checked(payload, charge)
+        events = self.events(response, source)
+        if source:
+            events = oblako.chunks(events, source, self.server.history)
+        for data in events:
+            self.checked(data, charge)
             for choice in data["choices"]:
                 if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
                     raise ValueError
                 for field, value in choice["delta"].items():
+                    if source and field == "tool_calls":
+                        field = (field, value[0]["index"])
                     combined = tails.get(field, "") + "".join(fragments(value))
                     self.safe(combined)
                     tails[field] = combined[-self.server.tail:]
@@ -362,6 +352,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
             self.reply(200, data)
+        return 200, None
+
+    def events(self, response, source):
+        left = pantry.MAX_RESPONSE
+        while line := response.readline(left + 1):
+            left -= len(line)
+            if left < 0:
+                raise ValueError
+            if not line.strip() or line.startswith((b":", b"id:", b"event:", b"retry:")):    # служебные строки SSE
+                continue
+            if not line.startswith(b"data:"):
+                raise ValueError
+            payload = line[5:].strip()
+            if payload == b"[DONE]" and self.started and not source:
+                return
+            yield json.loads(payload)
         raise ValueError
 
 
