@@ -450,7 +450,7 @@ Kirigami.ApplicationWindow {
                         }
                         QQC.Label {
                             Layout.fillWidth: true
-                            text: "Пока Codex работает, журналы и настройки компьютера видит этот сервис. Личных файлов и паролей он не видит."
+                            text: "Пока Codex работает, журналы и настройки компьютера видит этот сервис. Домашние папки и диски в обычных местах от него закрыты, это страховка от ошибок, а не стена."
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             font: Kirigami.Theme.smallFont

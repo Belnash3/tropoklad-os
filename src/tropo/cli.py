@@ -393,7 +393,7 @@ def cmd_update(a: argparse.Namespace) -> None:
     try:
         screen.say("Проверяю обновления Arch…")
         plan, _, _ = games.prepare()
-        notice = upgrade.news(plan.since)
+        notice = "\n".join(filter(None, (upgrade.news(plan.since), upgrade.advisories(plan.since))))
         question = "Обновить Arch, а затем Тропо, если есть новая версия?"
         if not plan.count and not (own := selfupdate.update()).out:
             message = "Всё свежее, обновлять нечего."
@@ -712,7 +712,8 @@ def cmd_codex(a: argparse.Namespace) -> None:
     if a.what == "connect":
         ask = sys.stdin.isatty()
         if ask:
-            print("Журналы и настройки компьютера во время работы увидит этот сервис. Домашнюю папку Codex не видит.")
+            print("Журналы и настройки компьютера во время работы увидит этот сервис. Домашние папки от Codex закрыты, "
+                  "но команды в твоём сеансе, например смена темы, могут до них дотянуться.")
         url = a.url or (ask and input("Адрес сервиса [https://api.openai.com/v1]: ").strip()) or "https://api.openai.com/v1"
         name = a.model or (ask and input("Модель [по умолчанию]: ").strip()) or ""
         key = getpass.getpass("Ключ, на экране он не появится: ").strip() if ask else sys.stdin.readline().strip()
@@ -977,7 +978,7 @@ def parser() -> argparse.ArgumentParser:
     add("update", cmd_update, "обновить Arch и Тропо").add_argument("--lines", action="store_true", help=argparse.SUPPRESS)
     add("daily", cmd_daily, "обойти систему прямо сейчас")
     add("brief", cmd_brief, "одна строка для входа в терминал")
-    s = add("report", cmd_report, "отчёт о поломке без личного, в домашней папке: tropo report «что случилось»")
+    s = add("report", cmd_report, "отчёт о поломке в домашней папке, узнанное личное вырезает: tropo report «что случилось»")
     s.add_argument("words", nargs="*")
     s.add_argument("--lines", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--privileged", action="store_true", help=argparse.SUPPRESS)
