@@ -11,7 +11,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import agent, engine, health, journal, known, model, pantry, post
+from . import agent, engine, health, journal, known, model, pantry, post, session
 from .actions import Refused, describe, proven, service, service_names, stays, steam_plan, steam_result, without_names
 from .base import LIB, TropoError, load_config, sh, wake_crew
 
@@ -210,8 +210,10 @@ def _result(task, plan, after):
                 elif row["pre"] is not None and row["post"] is not None:
                     failed = [f"службу {known}" if (known := service(a["unit"])) else a["unit"]
                               for _, a in steps if a.get("unit") in after.failed]
-                    true = proven(steps)       # журналу не верим: бывало «сделано», а программы нет
+                    later = session.waits(row)
+                    true = None if later else proven(steps)       # журналу не верим: бывало «сделано», а программы нет
                     outcome = ("не вышло запустить " + ", ".join(failed) if failed else
+                               f"записано, {session.LATER}" if later else
                                "по журналу сделано, а на деле нет" if true is False else
                                "сделано, проверил" if true else "выполнено")
                     if steam_plan(steps):
@@ -585,6 +587,9 @@ def _details(task, folder, letter, account):
             tech = " · ".join(filter(None, [", ".join(units), stays(steps)]))
             if status == "offered":
                 title += "".join("\n" + a["content"] for n, a in steps if n == "write_config")
+            if status == "done" and session.waits(row):
+                title += f" ({session.LATER})"
+                lines.append(session.WHEN)
             if status in ("done", "offered"):
                 if plan.get("diagnosis"):
                     lines[0] = without_names(lines[0], units)

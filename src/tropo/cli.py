@@ -21,10 +21,10 @@ from .base import Refused, TropoError, lazy
 
 # Лёгкие команды зовут окно и малыш по несколько раз в минуту, поэтому модуль читаем при первом обращении к нему.
 (actions, agent, club, codex, crew, daily, engine, fetch, finds, games, gate, guess, hands, health, keys, known,
- model, movein, pantry, pc, pet, post, projects, report, selfupdate, snap, tweaks, upgrade, voice) = map(lazy, (
+ model, movein, pantry, pc, pet, post, projects, report, selfupdate, session, snap, tweaks, upgrade, voice) = map(lazy, (
     "actions", "agent", "club", "codex", "crew", "daily", "engine", "fetch", "finds", "games", "gate", "guess",
     "hands", "health", "keys", "known", "model", "movein", "pantry", "pc", "pet", "post", "projects", "report",
-    "selfupdate", "snap", "tweaks", "upgrade", "voice"))
+    "selfupdate", "session", "snap", "tweaks", "upgrade", "voice"))
 
 BOLD, DIM, GREEN, YELLOW, END = ("\033[1m", "\033[2m", "\033[92m", "\033[33m", "\033[0m") if sys.stdout.isatty() else ("",) * 5
 
@@ -111,9 +111,10 @@ def day(at: float) -> str:
 def history(row):
     steps = json.loads(row["steps"])
     units = actions.service_names(steps)
+    note = "" if row["note"] == session.LATER and not session.waits(row) else row["note"]      # с тех пор перезагрузились
     return dict(said="; ".join(actions.describe(n, a, tech=False) for n, a in steps),
                 tech=" · ".join(filter(None, [", ".join(units), actions.stays(steps)])),
-                why=actions.without_names(row["why"], units), note=actions.without_names(row["note"], units))
+                why=actions.without_names(row["why"], units), note=actions.without_names(note, units))
 
 
 def state() -> dict:
@@ -488,6 +489,8 @@ def cmd_yes(a: argparse.Namespace) -> None:
     verified = actions.proven(steps)
     said = {True: "Сделал, проверил.", False: "По журналу сделано, а на деле нет.", None: "Сделал."}[
         verified]
+    if done.later:
+        said = f"Записал. {session.WHEN}"
     if actions.steam_plan(steps):
         said = actions.steam_result(verified) + "."
     if any(n == "update_system" for n, _ in steps):
@@ -540,7 +543,8 @@ def cmd_tweaks(a: argparse.Namespace) -> None:
         root()
         t = tweaks.find(a.name)
         done = tweaks.apply(t, "человек")
-        print(f"Поставил: {t.title}. Отменить: sudo tropo undo {done.id}" if done.ok else f"Не вышло: {done.text}")
+        when = f" {session.WHEN}" if done.later else ""
+        print(f"Поставил: {t.title}.{when} Отменить: sudo tropo undo {done.id}" if done.ok else f"Не вышло: {done.text}")
         return
     known = journal.tweak_status()
     for t in tweaks.load():

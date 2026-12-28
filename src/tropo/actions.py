@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import codex, fetch, games, pacnew, programs, selfupdate, snap, upgrade
+from . import codex, fetch, games, pacnew, programs, selfupdate, session, snap, upgrade
 from .base import LIB, Done, Refused, TropoError, sh, write_atomic
 from .health import failed_units
 
@@ -31,6 +31,7 @@ BASES = Path("/var/lib/pacman")
 class Result:
     ok: bool
     out: str
+    later: bool = False                        # записано, но подействует только после перезагрузки
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,8 @@ UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.\\@-]{0,120}\.(service|socket|timer|
 MASKED = re.compile(r"Unit (?:\S*/)?([^\s/]+) is masked")
 PACKAGE = programs.PACKAGE
 
-# Без этих служб человек теряет вход, сеть или сам откат. Их не останавливаем и не выключаем.
-KEEP_UNITS = ("dbus", "systemd-", "plasmalogin", "sddm", "getty", "tropo", "snapper", "grub-btrfsd", "user@")
+# Без этих служб человек теряет сеть или сам откат. Их не останавливаем и не выключаем. Службы сеанса перечислены в session.
+KEEP_UNITS = ("systemd-", "tropo", "snapper", "grub-btrfsd")
 KEEP_PACKAGES = {
     "base", "linux", "linux-firmware", "systemd", "glibc", "pacman", "bash", "sudo", "grub", "btrfs-progs",
     "snapper", "snap-pac", "grub-btrfs", "mkinitcpio", "networkmanager", "python", "tropoklad", "filesystem",
@@ -193,9 +194,16 @@ def check_unit(a: Args) -> Args:
     return {"unit": u}
 
 
+def check_restart(a: Args) -> Args:
+    out = check_unit(a)
+    if not session.verb(out["unit"]):
+        raise Refused(session.refusal(out["unit"], session.closes(out["unit"])))
+    return out
+
+
 def check_unit_stop(a: Args) -> Args:
     out = check_unit(a)
-    if out["unit"].startswith(KEEP_UNITS):
+    if any(name.startswith(KEEP_UNITS) for name in session.names(out["unit"])) or session.closes(out["unit"]):
         raise Refused(f"{out['unit']} выключать нельзя: без неё пропадёт вход или откат")
     return out
 
@@ -333,6 +341,8 @@ def check_command(a: Args) -> Args:
         raise Refused("command пустая")
     if PACMAN.search(c):
         raise Refused("не прерывай pacman и не трогай его замок: дождись конца, брошенное обновление закончит update_system")
+    if why := session.command(c):
+        raise Refused(why)
     return {"command": c}
 
 
@@ -484,8 +494,10 @@ def _find(a: Args) -> Result:
 
 
 def _restart(a: Args) -> Result:
+    if not (verb := session.verb(a["unit"])):
+        return Result(True, f"{a['unit']}: настройка записана. {session.WHEN}", later=True)
     sh("systemctl", "reset-failed", a["unit"])
-    r = sh("systemctl", "restart", a["unit"], timeout=120)
+    r = sh("systemctl", verb, a["unit"], timeout=120)
     if not r.ok:
         return _res(r)
     return Result(True, sh("systemctl", "is-active", a["unit"]).out.strip())
@@ -537,7 +549,10 @@ def check_enable(a):
         if enable_status(unit) not in ("disabled", "masked", "masked-runtime", "enabled"):
             raise Refused(f"не нашёл {unit} в сеансе пользователя")
         return {"unit": unit}
-    return check_unit(a)
+    out = check_unit(a)
+    if unit.endswith(".target") and (held := session.closes(unit, start=True)):     # rescue.target, reboot.target
+        raise Refused(session.refusal(unit, held))
+    return out
 
 
 def _started(unit):
@@ -561,13 +576,18 @@ def _enable(a: Args) -> Result:
     # Замаскированную службу systemctl не включает. Маску снимаем только с тех, кого он сам назвал:
     # это служба, на которую человек согласился, и её же сокет или таймер.
     manager = _manager(a["unit"])
+    later = a["unit"] not in SESSION_AUDIO and not session.verb(a["unit"]) and not sh("systemctl", "is-active", a["unit"]).ok
     for _ in range(5):
-        done = sh(*manager, "enable", "--now", a["unit"], timeout=120)
+        done = sh(*manager, "enable", *(() if later else ("--now",)), a["unit"], timeout=120)
         masked = MASKED.search(done.out)
         if done.ok or not masked or (a["unit"] in SESSION_AUDIO and masked[1] != a["unit"]):
             break
         if not sh(*manager, "unmask", masked[1]).ok:
             break
+    if later and done.ok:
+        # Без раздела [Install] systemctl отвечает «готово», а при загрузке служба не поднимется.
+        on = enable_status(a["unit"]) == "enabled"
+        return Result(on, f"{a['unit']}: включена. {session.WHEN}" if on else f"{a['unit']} сама при загрузке не запускается", on)
     return _res(done)
 
 
@@ -694,7 +714,7 @@ def _write(a: Args) -> Result:
     write_atomic(p, a["content"])
     diff = "\n".join(difflib.unified_diff(old.splitlines(), a["content"].splitlines(), "было", "стало", lineterm=""))
     r = _reload(a)
-    return Result(r.ok, f"{diff}\n{r.out}") if r else Result(True, _cut(diff) or "без изменений")
+    return Result(r.ok, f"{diff}\n{r.out}", r.later) if r else Result(True, _cut(diff) or "без изменений")
 
 
 def _restore(a: Args) -> Result:
@@ -711,7 +731,7 @@ def _restore(a: Args) -> Result:
     tmp.replace(dst)
     r = _reload(a)
     text = f"файл взят из снимка {num}"
-    return Result(r.ok, f"{text}\n{r.out}") if r else Result(True, text)
+    return Result(r.ok, f"{text}\n{r.out}", r.later) if r else Result(True, text)
 
 
 def _command(a: Args) -> Result:
@@ -833,7 +853,8 @@ ALL: dict[str, Action] = {x.name: x for x in (
            (), check_none, _network, "сеть"),
     Action("find_package", "search the Arch repositories", ("query",), check_query, _find, "есть ли пакет {query}"),
 
-    Action("restart_unit", "restart a service", ("unit",), check_unit, _restart,
+    Action("restart_unit", "restart a service. systemd-logind is only told to reread its settings; what would close the "
+           "person's session (login screen, dbus, user@, getty) is refused", ("unit",), check_restart, _restart,
            "перезапустить {unit}", change=True, auto=True),
     Action("restore_file", "put back the previous version of a config file from a snapshot, "
            "then restart unit if given; best fix when a config was broken: give BOTH the exact file path and its unit; "
@@ -901,6 +922,8 @@ def describe(name: str, args: Args, *, tech: bool = True) -> str:
     if not act.say:
         return name
     values = {k: args.get(k, "") for k in act.params}
+    if name == "restart_unit" and values["unit"].removesuffix(".service") == "systemd-logind":
+        return f"перечитать настройки {session.LOGIND}"
     if known := service(str(values.get("unit", ""))):
         word = "службы" if name == "unit_log" else "службу"         # журнал службы, но включить службу
         values["unit"] = f"{word} {known}" + (f" ({values['unit']})" if tech else "")
