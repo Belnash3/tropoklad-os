@@ -7,7 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 from struct import pack, unpack_from
 
-from .gate import LOCAL
+from .keys import LOCAL
 
 DISPLAY, REGISTRY, SYNC, SEAT, MANAGER, SOURCE, DEVICE = range(1, 8)
 HINT = b"x-kde-passwordManagerHint"

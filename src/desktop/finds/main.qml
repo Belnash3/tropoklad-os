@@ -210,6 +210,8 @@ PlasmoidItem {
                         padding: 8
                         text: modelData
                         Accessible.role: Accessible.PageTab
+                        Accessible.name: text
+                        Accessible.selected: here
                         onClicked: root.keysOnly = index === 1
                         background: Rectangle {
                             radius: height / 2
@@ -231,6 +233,7 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 visible: root.finds.length > 0
                 placeholderText: "Поиск в находках"
+                Accessible.name: placeholderText
                 color: "#def9eb"
                 placeholderTextColor: "#a4c9b7"
                 onTextChanged: root.query = text
@@ -244,8 +247,8 @@ PlasmoidItem {
 
             Text {
                 Layout.fillWidth: true
-                visible: root.note !== "" && root.finds.length > 0
-                text: root.note
+                visible: text !== "" && root.finds.length > 0
+                text: root.broken ? "Не удалось обновить находки. Показываю прошлый список." : root.note
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: "#e8c07a"
@@ -336,11 +339,13 @@ PlasmoidItem {
                         PC.Button {
                             visible: row.modelData.bot && !row.modelData.connected
                             text: "Забрать"
+                            Accessible.name: text + " «" + row.modelData.title + "»"
                             onClicked: Qt.openUrlExternally(row.modelData.url)
                         }
                         PC.Button {
                             visible: !row.modelData.bot && !row.modelData.connected && (!!row.modelData.connect || !!row.modelData.api)
                             text: "Подключить"
+                            Accessible.name: text + " «" + row.modelData.title + "»"
                             onClicked: {
                                 if (row.modelData.api && /^https?:\/\//i.test(row.modelData.url))
                                     Qt.openUrlExternally(row.modelData.url);
@@ -355,7 +360,7 @@ PlasmoidItem {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.gridUnit * 2
                     readonly property bool missed: !root.broken && root.finds.length > 0
-                    explanation: missed ? "Попробуй другое слово" : root.broken ? "Набери в терминале: tropo finds" : root.note
+                    explanation: missed ? "Попробуй другое слово" : root.broken ? "Попробую снова через минуту. Можно проверить в терминале: tropo finds" : root.note
                     text: missed ? "Ничего не нашлось" : root.broken ? "Список не прочитался" : "Пока пусто"
                     visible: (root.loaded || root.broken) && list.count === 0
                 }

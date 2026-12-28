@@ -15,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).parents[2] / "src"))
 
 def setUpModule():
     """Папки для тестов готовит test_tropo, поэтому код загружаем после него."""
-    global base, crew, journal, pantry, pet
-    from tropo import base, crew, journal, pantry, pet
+    global base, journal, pantry, pet, post
+    from tropo import base, journal, pantry, pet, post
 
 
 class Pet(unittest.TestCase):
@@ -28,7 +28,7 @@ class Pet(unittest.TestCase):
         self.talk.mkdir()
         self.tasks, self.keys = [], []
         for where, name, value in ((journal, "STATE", self.root), (journal, "DB", self.root / "journal.db"),
-                                   (crew, "mine", lambda: self.tasks), (pantry, "summary", lambda: {"services": self.keys}),
+                                   (post, "mine", lambda: self.tasks), (pantry, "summary", lambda: {"services": self.keys}),
                                    (pet, "load_config", lambda: base.DEFAULTS)):
             patch = mock.patch.object(where, name, value)
             patch.start()

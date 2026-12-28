@@ -610,7 +610,7 @@ sealed class Nook : Form, IScreen
         _brainBusy = true;
         IntPtr me = (IntPtr)Invoke(new Func<IntPtr>(() => Handle));
         using var room = new Room(this, me, _brain.Cancel);
-        return new Work(room, (talk, tools) => room.Run(() => _brain.Ask(talk, tools)), room.Rest).Run(task);
+        return new Work(room, (talk, tools) => _brain.Forgotten ? throw new StopException("Ключ забыли в другом окне, поэтому остановился.") : room.Run(() => _brain.Ask(talk, tools)), room.Rest).Run(task);
     }
 
     void Halt()

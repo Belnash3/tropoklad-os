@@ -9,7 +9,7 @@ from __future__ import annotations
 import pwd
 import subprocess
 
-from .base import LIB, STATE, sh
+from .base import LIB, STATE, TropoError, sh
 
 SAVED = STATE / "looks"
 FILES = ("kdeglobals", "kdedefaults", "plasmarc", "kcminputrc", "kwinrc", "ksplashrc", "gtkrc", "gtkrc-2.0", "xsettingsd",
@@ -20,6 +20,9 @@ def _tar(person: str, *args: str, data: bytes | None = None) -> bytes:
     conf = f"{pwd.getpwnam(person).pw_dir}/.config"
     p = subprocess.run(["runuser", "-u", person, "--", "tar", "-C", conf, *args], input=data, capture_output=True,
                        timeout=60, check=False)
+    if p.returncode:
+        action = "сохранить" if data is None else "вернуть"
+        raise TropoError(f"Не удалось {action} настройки рабочего стола.")
     return p.stdout
 
 

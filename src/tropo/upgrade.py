@@ -15,7 +15,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
 
-from . import base, pacnew
+from . import base
 from .base import TropoError, sh
 
 progress = ContextVar("progress", default=lambda text: None)
@@ -218,6 +218,8 @@ class Plan:
 
 
 def files():
+    from . import pacnew
+
     return {p for p in ETC.rglob('*.pacnew') if p.parent != base.ETC or p.stem not in pacnew.FILES}
 
 
@@ -274,7 +276,7 @@ def after_boot():
 def latest():
     from . import journal
 
-    return next((row for row in journal.upgrades() if row['status'] == 'done'), None)
+    return next(iter(journal.upgrades(latest_done=True)), None)
 
 
 def review():

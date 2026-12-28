@@ -8,8 +8,11 @@ import time
 from datetime import date
 from pathlib import Path
 
-from . import actions, crew, hands, journal, pantry
-from .base import TropoError, load_config, sh
+from . import journal
+from .base import TropoError, lazy, load_config, sh
+
+# Малыш спрашивает каждые несколько секунд, а нужно ему обычно только последнее поручение.
+actions, hands, pantry, post = map(lazy, ("actions", "hands", "pantry", "post"))
 
 JOY = 5 * 60                                   # столько радуется удаче
 LONG = 90
@@ -30,17 +33,22 @@ def _talk() -> tuple[str, str] | None:
                 return None                    # замок свободен, значит разговора нет
             except BlockingIOError:
                 pass
-        rows = [json.loads(x) for x in (folder / "out").read_text().splitlines() if x.startswith("{")]
+        # Нужна только последняя реплика. Строки хода загрузки могут идти часами.
+        last = {}
+        with (folder / "out").open() as stream:
+            for line in stream:
+                for part in line.splitlines():
+                    if part.startswith("{"):
+                        row = json.loads(part)
+                        if "over" in row or row.get("ask") or row.get("say"):
+                            last = row
     except (OSError, ValueError):
         return None
-    for row in reversed(rows):
-        if "over" in row:
-            return None
-        if row.get("ask"):
-            return "ask", _short(row["ask"])
-        if row.get("say"):
-            return "work", _short(row["say"])
-    return "work", "Думаю"
+    if "over" in last:
+        return None
+    if last.get("ask"):
+        return "ask", _short(last["ask"])
+    return "work", _short(last.get("say", "Думаю"))
 
 
 def _placed(steps: list) -> tuple[str, str]:
@@ -99,7 +107,7 @@ def now() -> dict:
     """state: work, ask, happy, hungry или sleep. until: когда ответ устареет сам. open: что поставили, id: каким изменением."""
     if talk := _talk():
         return {"state": talk[0], "text": talk[1], "until": None}
-    tasks = crew.mine()
+    tasks = post.mine()
     for state, word in (("work", "работает"), ("ask", "ждёт тебя")):
         for row in tasks:
             if row["state"] == word:

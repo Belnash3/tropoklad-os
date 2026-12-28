@@ -3,6 +3,7 @@ import QtQuick
 import org.kde.plasma.workspace.dbus as DBus
 
 Item {
+    id: voice
     signal heard
 
     DBus.SignalWatcher {
@@ -10,7 +11,7 @@ Item {
         service: "org.tropoklad.Voice"
         path: "/org/tropoklad/Voice"
         iface: "org.tropoklad.Voice"
-        function dbusHeard() { heard(); }
+        function dbusHeard() { voice.heard(); }
         function dbusNow() {}
     }
 }

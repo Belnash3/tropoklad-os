@@ -74,10 +74,13 @@ def track(cid, boot, baseline):
         con.execute('insert into upgrades(id, boot, baseline) values(?,?,?)', (cid, boot, json.dumps(baseline)))
 
 
-def upgrades():
+def upgrades(*, latest_done: bool = False):
     with closing(_open()) as con:
         if not con.execute("select 1 from sqlite_master where name='upgrades'").fetchone():
             return []
+        if latest_done:
+            return con.execute("select * from upgrades join changes using(id) "
+                               "where status='done' order by upgrades.id desc limit 1").fetchall()
         return con.execute('select * from upgrades join changes using(id) order by id desc').fetchall()
 
 
@@ -95,10 +98,11 @@ def explain(cid: int, why: str) -> None:
 def get(cid: int | None = None) -> sqlite3.Row:
     """Изменение по номеру, без номера последнее. Брошенное на полпути тоже считается: файлы оно уже тронуло."""
     with closing(_open()) as con:
-        row = con.execute("select * from changes where id=?", (cid,)).fetchone() if cid else con.execute(
+        row = con.execute("select * from changes where id=?", (cid,)).fetchone() if cid is not None else con.execute(
             f"select * from changes where {LIVE} order by id desc limit 1").fetchone()  # noqa: S608
     if row is None:
-        raise TropoError(f"Изменения {cid} нет. Список: tropo changes" if cid else "Отменять нечего: сделанных изменений нет.")
+        raise TropoError("Отменять нечего: сделанных изменений нет." if cid is None else
+                         f"Изменения {cid} нет. Список: tropo changes")
     return row
 
 

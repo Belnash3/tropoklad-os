@@ -91,7 +91,7 @@ class Work(unittest.TestCase):
             room, [("click", {"number": 2}), ("click", {"number": 3})], [("done", {"answer": "Вышло 51.", "seen": "51"})]
         )
         self.assertEqual((got.ok, got.say, room.done), (True, "Вышло 51.", [("click", "Семь"), ("click", "Равно")]))
-        self.assertEqual(sum("Прошлый список убран" in str(m["content"]) for m in self.talks[-1]), 1)
+        self.assertEqual(sum("На экране" in str(m["content"]) for m in self.talks[-1]), 1)      # старых списков не шлём
 
     def test_menu_goes_down_first(self):
         room = Room(row("menu item", "Инженерный режим", 160))
@@ -309,7 +309,7 @@ class Door(test_malysh_desk.Desk):
             with patch.object(work, "Room", side_effect=AssertionError("открыл")):
                 got = desk.do([("use_app", {"name": name, "task": "нажми"})], "нажми")
             self.assertFalse(got.ok)
-            self.assertIn("не работаю", got.say)
+            self.assertRegex(got.say, "не работаю|только человек")
 
     def test_stop_only_own_process(self):
         desk._store("work.pid", 1)

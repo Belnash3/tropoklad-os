@@ -24,6 +24,7 @@ package() {
     install -Dm755 "$s/tropo.launcher" "$pkgdir/usr/bin/tropo"
     install -Dm644 -t "$pkgdir/usr/lib/tropo/app/tropo" "$s"/tropo/*.py
     install -Dm644 -t "$pkgdir/usr/lib/tropo/app/tropo/malysh" "$s"/tropo/malysh/*.py
+    install -Dm644 -t "$pkgdir/usr/lib/tropo/app/tropo/malysh" "$s"/tropo/malysh/*.json
     install -Dm755 "$s/malysh.launcher" "$pkgdir/usr/lib/tropo/malysh"
     install -Dm755 "$s/hand.launcher" "$pkgdir/usr/lib/tropo/hand"
     sed -i "s/^__version__ = .*/__version__ = \"$pkgver\"/" "$pkgdir/usr/lib/tropo/app/tropo/__init__.py"      # номер один, здесь

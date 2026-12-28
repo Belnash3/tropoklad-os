@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -113,12 +114,16 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
     except (TropoError, OSError) as error:
         raise NoReturnPoint(str(error)) from error
     cid = journal.add(by, goal, why, steps, pre, "started")
-    upgrade.begin()
+    try:
+        if any(name == "codex" for name, _ in steps):
+            look.save(cid, codex.person())
+        upgrade.begin()
+    except (OSError, TropoError) as error:
+        journal.finish(cid, "refused", note=str(error))
+        raise TropoError(f"Не смог подготовить отмену. Ничего не менял. {error}") from error
     remember = on_start.get()
     if remember:
         remember(cid)
-    if any(name == "codex" for name, _ in steps):
-        look.save(cid, codex.person())
     units: dict[str, bool] = {}                # затронутые службы: работала ли каждая до изменения
     out: list[str] = []
     bad: list[str] = []
@@ -181,7 +186,7 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
         snap.forget_way()
         if updating:
             _revive(before, health.probe())
-        look.restore(cid)
+        back += _look_back(cid)
         journal.finish(cid, "reverted", post, note, units)
         upgrade.mark("unfinished").unlink(missing_ok=True)
         return Outcome(cid, False, f"{note}. {back}\n" + "\n".join(out))
@@ -231,6 +236,8 @@ def _active(unit: str) -> bool:
 
 def _revert(pre: int, post: int, units: dict[str, bool]) -> str:
     # Что появилось с изменением, гасим до возврата файлов: потом systemd забудет, как это делать.
+    if False in units.values():
+        snap.require_pair(pre, post)
     for u, was in units.items():
         if not was:
             sh("systemctl", "stop", u, timeout=120)
@@ -269,11 +276,20 @@ def undo(cid: int | None) -> str:
         snap.forget_way()
         raise
     snap.forget_way()
-    look.restore(row["id"])
+    lost = _look_back(row["id"])
     journal.finish(row["id"], "undone", note=row["note"])
     journal.tweak_undone(row["id"])
     mark.unlink(missing_ok=True)
-    return "; ".join(describe(n, a) for n, a in json.loads(row["steps"]))
+    return "; ".join(describe(n, a) for n, a in json.loads(row["steps"])) + lost
+
+
+def _look_back(cid: int) -> str:
+    """Файлы системы уже вернулись. Из-за темы и обоев отмену не бросаем: иначе она повторялась бы при каждой загрузке."""
+    try:
+        look.restore(cid)
+    except (TropoError, OSError, KeyError, subprocess.SubprocessError):
+        return ". Тему и обои вернуть не вышло, поправь их сам в настройках"
+    return ""
 
 
 def _pair(row: journal.Row) -> tuple[int, int]:
@@ -349,7 +365,7 @@ def recover(cid: int) -> bool:
     journal.finish(cid, "started", post)
     _revert(row["pre"], post, json.loads(row["units"]))
     snap.forget_way()
-    look.restore(cid)
+    _look_back(cid)
     journal.finish(cid, "reverted", post, CUT)
     return False
 

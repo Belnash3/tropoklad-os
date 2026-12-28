@@ -72,6 +72,7 @@ QQC.Dialog {
     parent: QQC.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 24)
+    height: Math.min(implicitHeight, parent.height - Kirigami.Units.gridUnit)
     title: "Добавить ключ"
     modal: true
     focus: true
@@ -106,129 +107,134 @@ QQC.Dialog {
         caution = "";
         page = "";
     }
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
-        QQC.Label {
-            Layout.fillWidth: true
-            visible: !!dialog.page
-            text: service.text
-            textFormat: Text.PlainText
-            font.bold: true
-            wrapMode: Text.Wrap
-        }
-        QQC.Label {
-            id: destination
-            Layout.fillWidth: true
-            visible: !!text
-            text: dialog.pending ? "Ищу адрес сервиса без ключа…"
-                : !dialog.baseUrl ? (dialog.page ? "Адрес не найден. Введи его в разделе «Подробнее»." : "")
-                : dialog.guessed === dialog.baseUrl ? "Похоже, адрес такой: " + dialog.baseUrl + ". Ключ уйдёт сюда"
-                : "Ключ уйдёт на " + dialog.baseUrl
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-        }
-        QQC.Button {
-            id: details
-            text: "Подробнее"
-            checkable: true
-            enabled: !dialog.pending
-        }
-        Field {
-            id: service
-            visible: dialog.showAddress
-            placeholderText: "Имя"
-            maximumLength: 60
-        }
-        Field {
-            id: address
-            visible: dialog.showAddress
-            placeholderText: "Адрес сервиса (https://…)"
-        }
-        QQC.Label {
-            Layout.fillWidth: true
-            visible: dialog.showAddress
-            text: "На сайте сервиса открой раздел API или Quickstart. Скопируй адрес из поля Base URL. Он начинается с https://"
-            wrapMode: Text.Wrap
-            font: Kirigami.Theme.smallFont
-        }
-        QQC.Button {
-            visible: !!dialog.page && details.checked
-            text: "Открыть страницу сервиса"
-            onClicked: Qt.openUrlExternally(dialog.page)
-        }
-        Field {
-            id: modelName
-            visible: details.checked
-            placeholderText: "Модель (необязательно)"
-            maximumLength: 120
-        }
-        QQC.Label {
-            Layout.fillWidth: true
-            visible: details.checked
-            text: "Оставь поле пустым для выбора из списка или возьми имя модели из поля model в примере запроса."
-            wrapMode: Text.Wrap
-            font: Kirigami.Theme.smallFont
-        }
-        Field {
-            id: expires
-            visible: details.checked
-            placeholderText: "Последний день (ГГГГ-ММ-ДД), если известен"
-        }
-        QQC.Label {
-            id: warning
-            Layout.fillWidth: true
-            text: "Когда агент работает, этот сервис видит журналы и настройки компьютера."
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            font: Kirigami.Theme.smallFont
-        }
-        QQC.Label {
-            Layout.fillWidth: true
-            visible: dialog.caution !== ""
-            text: "Осторожно: сервис " + dialog.caution + "."
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: Kirigami.Theme.neutralTextColor
-            font: Kirigami.Theme.smallFont
-        }
-        Field {
-            id: secret
-            placeholderText: "Ключ"
-            Accessible.description: destination.text + " " + warning.text
-            echoMode: TextInput.Password
-            passwordMaskDelay: 0
-            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            maximumLength: 4000
-            onAccepted: if (send.enabled) send.clicked()
-        }
-        QQC.Label {
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: dialog.problem
-            color: Kirigami.Theme.negativeTextColor
-            wrapMode: Text.Wrap
-        }
-        RowLayout {
-            QQC.Button {
-                id: send
-                objectName: "submitKey"
-                text: "Проверить и добавить"
-                Accessible.name: text
-                highlighted: true
-                enabled: !dialog.problem && service.text.trim().length > 0 && address.text.trim().length > 0
-                    && !dialog.pending && !!dialog.baseUrl && secret.text.trim().length > 0
-                onClicked: {
-                    const payload = JSON.stringify({name: service.text.trim(), url: dialog.baseUrl, page: dialog.page,
-                        model: modelName.text.trim(), keepModel: dialog.keepModel, expires: expires.text.trim(), key: secret.text.trim()});
-                    secret.clear();
-                    dialog.close();
-                    dialog.submit(payload);
-                }
+    contentItem: FocusScroll {
+        id: scroll
+        ColumnLayout {
+            objectName: "rows"
+            width: scroll.availableWidth
+            spacing: Kirigami.Units.smallSpacing
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: !!dialog.page
+                text: service.text
+                textFormat: Text.PlainText
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+            QQC.Label {
+                id: destination
+                Layout.fillWidth: true
+                visible: !!text
+                text: dialog.pending ? "Ищу адрес сервиса без ключа…"
+                    : !dialog.baseUrl ? (dialog.page ? "Адрес не найден. Введи его в разделе «Подробнее»." : "")
+                    : dialog.guessed === dialog.baseUrl ? "Похоже, адрес такой: " + dialog.baseUrl + ". Ключ уйдёт сюда"
+                    : "Ключ уйдёт на " + dialog.baseUrl
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
             QQC.Button {
-                text: "Отмена"
-                Accessible.name: text
-                onClicked: dialog.close()
+                id: details
+                text: "Подробнее"
+                checkable: true
+                enabled: !dialog.pending
+            }
+            Field {
+                id: service
+                visible: dialog.showAddress
+                placeholderText: "Имя"
+                maximumLength: 60
+            }
+            Field {
+                id: address
+                visible: dialog.showAddress
+                placeholderText: "Адрес сервиса (https://…)"
+            }
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: dialog.showAddress
+                text: "На сайте сервиса открой раздел API или Quickstart. Скопируй адрес из поля Base URL. Он начинается с https://"
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+            }
+            QQC.Button {
+                visible: !!dialog.page && details.checked
+                text: "Открыть страницу сервиса"
+                onClicked: Qt.openUrlExternally(dialog.page)
+            }
+            Field {
+                id: modelName
+                visible: details.checked
+                placeholderText: "Модель (необязательно)"
+                maximumLength: 120
+            }
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: details.checked
+                text: "Оставь поле пустым для выбора из списка или возьми имя модели из поля model в примере запроса."
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+            }
+            Field {
+                id: expires
+                visible: details.checked
+                placeholderText: "Последний день (ГГГГ-ММ-ДД), если известен"
+            }
+            QQC.Label {
+                id: warning
+                Layout.fillWidth: true
+                text: "Когда агент работает, этот сервис видит журналы и настройки компьютера."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+            }
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: dialog.caution !== ""
+                text: "Осторожно: сервис " + dialog.caution + "."
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Kirigami.Theme.neutralTextColor
+                font: Kirigami.Theme.smallFont
+            }
+            Field {
+                id: secret
+                placeholderText: "Ключ"
+                Accessible.description: destination.text + " " + warning.text
+                echoMode: TextInput.Password
+                passwordMaskDelay: 0
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                maximumLength: 4000
+                onAccepted: if (send.enabled) send.clicked()
+            }
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: dialog.problem
+                color: Kirigami.Theme.negativeTextColor
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                QQC.Button {
+                    id: send
+                    objectName: "submitKey"
+                    text: "Проверить и добавить"
+                    Accessible.name: text
+                    highlighted: true
+                    enabled: !dialog.problem && service.text.trim().length > 0 && address.text.trim().length > 0
+                        && !dialog.pending && !!dialog.baseUrl && secret.text.trim().length > 0
+                    onClicked: {
+                        const payload = JSON.stringify({name: service.text.trim(), url: dialog.baseUrl, page: dialog.page,
+                            model: modelName.text.trim(), keepModel: dialog.keepModel, expires: expires.text.trim(), key: secret.text.trim()});
+                        secret.clear();
+                        dialog.close();
+                        dialog.submit(payload);
+                    }
+                }
+                QQC.Button {
+                    text: "Отмена"
+                    Accessible.name: text
+                    onClicked: dialog.close()
+                }
             }
         }
     }

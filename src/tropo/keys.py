@@ -8,6 +8,7 @@ from pathlib import Path
 from .base import ETC, STATE, write_atomic
 
 HOME = STATE / "keys"
+LOCAL = ".config/tropo/gate.key"
 WARNING = ("Если ключ попал в старые снимки, он останется там до их удаления. "
            "Номера: tropo snapshots. Удалить сейчас: sudo snapper -c root delete НОМЕР.")
 

@@ -63,14 +63,18 @@ Item {
             Rectangle {
                 visible: words.text !== ""
                 x: Math.max(4 - hand.x - world.x, Math.min(22, view.width - world.x - hand.x - width - 4))
-                y: hand.y + world.y + height + 28 > view.height ? -height - 4 : 24
-                width: words.implicitWidth + 16
-                height: words.implicitHeight + 8
+                y: Math.max(4 - hand.y - world.y, hand.y + world.y + height + 28 > view.height ? -height - 4 : 24)
+                width: Math.min(view.width - 8, words.implicitWidth + 16)
+                height: Math.min(view.height - 8, words.implicitHeight + 8)
                 color: "#e6103024"
                 border.color: "#69edac"
                 Text {
                     id: words
                     anchors.centerIn: parent
+                    width: parent.width - 16
+                    height: parent.height - 8
+                    elide: Text.ElideRight
+                    wrapMode: Text.Wrap
                     text: view.live?.said ?? ""
                     textFormat: Text.PlainText
                     color: "#e2fff0"

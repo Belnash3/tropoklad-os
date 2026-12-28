@@ -103,10 +103,10 @@ Kirigami.ApplicationWindow {
         shell.connectSource(talk.helper + " said");
     }
     visible: false
-    width: Kirigami.Units.gridUnit * 34
-    height: Kirigami.Units.gridUnit * 40
-    minimumWidth: Kirigami.Units.gridUnit * 22
-    minimumHeight: Kirigami.Units.gridUnit * 24
+    width: Math.min(Kirigami.Units.gridUnit * 34, Screen.width * 0.95)
+    height: Math.min(Kirigami.Units.gridUnit * 40, Screen.height * 0.85)
+    minimumWidth: Math.min(Kirigami.Units.gridUnit * 22, Screen.width * 0.95)
+    minimumHeight: Math.min(Kirigami.Units.gridUnit * 24, Screen.height * 0.85)
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
 
     Talk {
@@ -130,14 +130,28 @@ Kirigami.ApplicationWindow {
             if (source !== root.status)
                 return;
             root.broken = data["exit code"] !== 0;
-            if (root.broken || data.stdout === root.shown)
+            if (root.broken)
                 return;
-            root.shown = data.stdout;
-            root.system = JSON.parse(data.stdout);
+            try {
+                const state = root.ready && data.stdout === root.shown ? root.system : JSON.parse(data.stdout);
+                if (!Array.isArray(state?.failed) || !Array.isArray(state.steps) || !Array.isArray(state.crew))
+                    throw new Error();
+                // Изменение хода загрузки не должно сбрасывать прокрутку и фокус на тропе.
+                if (state !== root.system && JSON.stringify(state.steps) !== JSON.stringify(path.steps)) {
+                    path.steps = state.steps;
+                    path.positionViewAtBeginning();
+                }
+                if (JSON.stringify(state.crew) !== JSON.stringify(crew.rows))
+                    crew.rows = state.crew;
+                if (state !== root.system)
+                    root.system = state;
+                root.shown = data.stdout;
+            } catch (e) {
+                root.broken = true;
+                return;
+            }
             root.ready = true;
-            crew.rows = root.system.crew;
             crew.loaded = true;
-            path.positionViewAtBeginning();
         }
     }
 
@@ -225,6 +239,8 @@ Kirigami.ApplicationWindow {
 
                     Kirigami.Heading {
                         Layout.fillWidth: true
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
                         text: root.broken ? "Не смог узнать, как дела" : !root.ready ? "Смотрю…" : root.question !== "" ? "Жду твоего ответа" : root.busy ? "Работаю…"
                             : root.sick ? "Сломалось: " + root.system.sick : "Всё работает"
                         textFormat: Text.PlainText
@@ -232,7 +248,8 @@ Kirigami.ApplicationWindow {
                     }
                     QQC.Label {
                         Layout.fillWidth: true
-                        text: root.waiting ? "Нейросеть качается" + (root.system.progress ? ": " + root.system.progress : "") + ". Интернет, звук и печать чиню и без неё."
+                        text: root.broken ? "Попробую проверить ещё раз через несколько секунд."
+                            : root.waiting ? "Нейросеть качается" + (root.system.progress ? ": " + root.system.progress : "") + ". Интернет, звук и печать чиню и без неё."
                             : root.offer ? "Интернет, звук и печать чиню и без нейросети. Скачать её можно в «Настроить»."
                             : root.sick ? "Нажми «Починить». Не понравится, вернёшь как было."
                             : "Каждое изменение это шаг на тропе. К любому можно вернуться."
@@ -242,7 +259,7 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 QQC.Button {
-                    visible: root.sick
+                    visible: root.sick && !root.broken
                     enabled: !root.busy
                     highlighted: true
                     text: "Починить"
@@ -270,16 +287,16 @@ Kirigami.ApplicationWindow {
                 ListView {
                     id: path
                     clip: true
-                    model: [...root.system.steps, null]     // null: начало пути
+                    property var steps: []
+                    model: [...steps, null]     // null: начало пути
                     delegate: stepView
                 }
             }
 
             // Всё остальное: нейросеть, обновления, ключи, Codex, отчёт.
-            QQC.ScrollView {
+            FocusScroll {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: availableWidth
                 visible: tune.checked
 
                 ColumnLayout {
@@ -389,7 +406,7 @@ Kirigami.ApplicationWindow {
                             enabled: !root.busy
                             text: root.system.codex ? "Сменить ключ" : "Поставить Codex"
                             icon.name: "password-copy"
-                            onClicked: root.connecting = true
+                            onClicked: { root.connecting = true; codexUrl.forceActiveFocus(); }
                         }
                     }
                     Report {
@@ -414,16 +431,19 @@ Kirigami.ApplicationWindow {
                         spacing: Kirigami.Units.smallSpacing
 
                         QQC.TextField {
+                            Accessible.name: placeholderText
                             id: codexUrl
                             Layout.fillWidth: true
                             placeholderText: "Адрес сервиса. Пусто: сам OpenAI"
                         }
                         QQC.TextField {
+                            Accessible.name: placeholderText
                             id: codexModel
                             Layout.fillWidth: true
                             placeholderText: "Модель. Пусто: выберет Codex"
                         }
                         Kirigami.PasswordField {
+                            Accessible.name: placeholderText
                             id: codexKey
                             Layout.fillWidth: true
                             placeholderText: "Ключ"
@@ -436,11 +456,13 @@ Kirigami.ApplicationWindow {
                             font: Kirigami.Theme.smallFont
                             opacity: 0.8
                         }
-                        RowLayout {
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.smallSpacing
                             QQC.Button {
                                 text: "Проверить и включить"
                                 highlighted: true
-                                enabled: codexKey.text.trim().length > 7
+                                enabled: !root.busy && codexKey.text.trim().length > 7
                                 icon.name: "dialog-ok-apply"
                                 onClicked: {
                                     root.connecting = false;
@@ -459,6 +481,7 @@ Kirigami.ApplicationWindow {
                             }
                             QQC.Button {
                                 visible: root.system.codex !== ""
+                                enabled: !root.busy
                                 text: "Отключить Codex"
                                 icon.name: "edit-delete"
                                 onClicked: {
@@ -475,7 +498,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: now.implicitHeight + Kirigami.Units.gridUnit * 1.5
-                visible: !updates.updating && !reportCard.showing && (root.busy || root.result !== "")
+                visible: (!tune.checked || !updates.updating && !reportCard.showing) && (root.busy || root.result !== "")
                 color: Kirigami.Theme.alternateBackgroundColor
 
                 ColumnLayout {
@@ -490,14 +513,26 @@ Kirigami.ApplicationWindow {
                         elide: Text.ElideRight
                         color: Kirigami.Theme.positiveTextColor
                     }
-                    Repeater {
-                        model: root.live.slice(-5)
+                    QQC.ScrollView {
+                        id: activity
+                        function follow() {
+                            const view = contentItem as Flickable;
+                            if (view)
+                                view.contentY = Math.max(0, view.contentHeight - view.height);
+                        }
+                        onContentHeightChanged: Qt.callLater(follow)
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(progress.implicitHeight, root.height * 0.16)
+                        contentWidth: availableWidth
+                        visible: root.live.length > 0
+                        clip: true
                         QQC.Label {
-                            required property string modelData
-                            Layout.fillWidth: true
-                            text: "·  " + modelData
+                            id: progress
+                            width: activity.availableWidth
+                            text: root.live.slice(-5).map(line => "·  " + line).join("\n")
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
+                            onTextChanged: Qt.callLater(activity.follow)
                         }
                     }
                     QQC.Label {
@@ -550,8 +585,9 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     focus: true
                     enabled: !root.busy
-                    maximumLength: 8000     // просьба едет по каналу, в нём 64 КБ
+                    maximumLength: 8000
                     placeholderText: "Что сделать или что сломалось?"
+                    Accessible.name: placeholderText
                     onAccepted: root.send()
                 }
                 QQC.Button {
@@ -583,13 +619,22 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 anchors.fill: parent
                 color: Kirigami.Theme.highlightColor
-                opacity: row.open ? 0.10 : area.containsMouse ? 0.05 : 0
+                opacity: area.activeFocus ? 0.20 : row.open ? 0.10 : area.containsMouse ? 0.05 : 0
             }
             MouseArea {
                 id: area
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: root.opened = row.open ? -1 : row.step.id
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: (row.open ? "Свернуть шаг. " : "Раскрыть шаг. ") + row.step.said
+                Accessible.onPressAction: toggle()
+                function toggle() { root.opened = row.open ? -1 : row.step.id; }
+                onActiveFocusChanged: if (activeFocus) path.currentIndex = row.index
+                Keys.onSpacePressed: toggle()
+                Keys.onReturnPressed: toggle()
+                Keys.onEnterPressed: toggle()
+                onClicked: toggle()
             }
             Trail {
                 id: trail
@@ -638,6 +683,8 @@ Kirigami.ApplicationWindow {
                     opacity: 0.75
                 }
                 QQC.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
                     visible: row.modelData !== null
                     text: [row.step.tech, row.step.by, root.when(row.step.at), row.step.status === "done" ? "" : row.step.word].filter(Boolean).join(" · ")
                     textFormat: Text.PlainText

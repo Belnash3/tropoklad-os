@@ -16,42 +16,15 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import (
-    __version__,
-    agent,
-    base,
-    club,
-    codex,
-    crew,
-    daily,
-    engine,
-    fetch,
-    finds,
-    games,
-    gate,
-    guess,
-    hands,
-    health,
-    journal,
-    keys,
-    known,
-    model,
-    movein,
-    pantry,
-    pc,
-    pet,
-    post,
-    projects,
-    report,
-    selfupdate,
-    snap,
-    tweaks,
-    upgrade,
-    voice,
-)
-from .actions import describe, proven, service, service_names, stays, steam_plan, steam_result, without_names
-from .base import TropoError
-from .post import who
+from . import __version__, base, journal
+from .base import Refused, TropoError, lazy
+
+# Лёгкие команды зовут окно и малыш по несколько раз в минуту, поэтому модуль читаем при первом обращении к нему.
+(actions, agent, club, codex, crew, daily, engine, fetch, finds, games, gate, guess, hands, health, keys, known,
+ model, movein, pantry, pc, pet, post, projects, report, selfupdate, snap, tweaks, upgrade, voice) = map(lazy, (
+    "actions", "agent", "club", "codex", "crew", "daily", "engine", "fetch", "finds", "games", "gate", "guess",
+    "hands", "health", "keys", "known", "model", "movein", "pantry", "pc", "pet", "post", "projects", "report",
+    "selfupdate", "snap", "tweaks", "upgrade", "voice"))
 
 BOLD, DIM, GREEN, YELLOW, END = ("\033[1m", "\033[2m", "\033[92m", "\033[33m", "\033[0m") if sys.stdout.isatty() else ("",) * 5
 
@@ -111,11 +84,11 @@ def _letter(path: Path) -> str:
             about = os.fstat(f.fileno())
             if not stat.S_ISREG(about.st_mode) or str(about.st_uid) != owner or about.st_size > 1 << 20:
                 raise TropoError("Не удалось прочитать просьбу.")
-            raw = f.read()
+            text = _phrase(f.read())
         path.unlink()
     except (OSError, UnicodeError) as error:
         raise TropoError("Не удалось прочитать просьбу.") from error
-    return _phrase(raw)
+    return text
 
 
 def yes(text: str) -> bool:
@@ -137,29 +110,34 @@ def day(at: float) -> str:
 
 def history(row):
     steps = json.loads(row["steps"])
-    units = service_names(steps)
-    return dict(said="; ".join(describe(n, a, tech=False) for n, a in steps),
-                tech=" · ".join(filter(None, [", ".join(units), stays(steps)])),
-                why=without_names(row["why"], units), note=without_names(row["note"], units))
+    units = actions.service_names(steps)
+    return dict(said="; ".join(actions.describe(n, a, tech=False) for n, a in steps),
+                tech=" · ".join(filter(None, [", ".join(units), actions.stays(steps)])),
+                why=actions.without_names(row["why"], units), note=actions.without_names(row["note"], units))
 
 
 def state() -> dict:
     """То же, что видит человек в status и changes, для окна «Тропо»."""
     failed = health.failed_units()
-    conf = base.load_config()["agent"]
+    warning = upgrade.warning()
+    config = base.load_config()
+    conf = config["agent"]
+    mine, best = model.selection(config["model"])
+    stock = pantry.stock()
+    live = pantry.live(stock)
     return {
-        "failed": failed, "upgradeWarning": upgrade.warning(),
-        "sick": ", ".join(f"служба {name}" if (name := service(u)) else u.removesuffix(".service") for u in failed),
+        "failed": failed, "upgradeWarning": warning,
+        "sick": ", ".join(f"служба {name}" if (name := actions.service(u)) else u.removesuffix(".service") for u in failed),
         "night_enabled": conf.get("night_enabled", True),
-        "mode": conf["mode"], "night_time": conf.get("night_time", "04:00"), "model": model.name(),
-        "loading": bool(model.loading()) and not pantry.live(), "offer": "" if pantry.live() else model.offer(),
-        "progress": model.progress(), "weak": model.only_talks(),
+        "mode": conf["mode"], "night_time": conf.get("night_time", "04:00"), "model": mine,
+        "loading": bool(model.loading()) and not live, "offer": "" if live else model.offer(best),
+        "progress": model.progress(), "weak": model.only_talks(mine),
         "feed": bool(finds.addresses()), "clubFeed": bool(club.address()),
         "helpPattern": known.HELP.pattern, "guide": known.GUIDE,
         "codexHint": codex.guidance().replace(" в окне «Тропо», под «Настроить»", ""),      # это и есть окно «Тропо»
         "codex": "" if not codex.ready() else "terminal" if codex.needs_terminal() else "ready",
-        "club": keys.connected(club.KEY), "keys": pantry.stock() | {"gate": gate.status()}, "crew": crew.mine(),
-        "steps": [{"id": r["id"], "at": r["at"], "by": who(r["by"]), "status": r["status"], **history(r),
+        "club": keys.connected(club.KEY), "keys": stock | {"gate": gate.status()}, "crew": crew.mine(),
+        "steps": [{"id": r["id"], "at": r["at"], "by": post.who(r["by"]), "status": r["status"], **history(r),
                    "word": journal.STATUS[r["status"]]} for r in journal.recent(200)]}
 
 
@@ -182,8 +160,9 @@ def cmd_status(a: argparse.Namespace) -> None:
     conf = base.load_config()
     mode = {"auto": "чинит сам", "ask": "только предлагает", "off": "выключен"}[conf["agent"]["mode"]]
     live = pantry.live()
-    offer = "" if live else model.offer()
-    print(f"{BOLD}Тропоклад OS{END}  агент {mode}, нейросеть {live or model.name()}"
+    mine, best = (live, None) if live else model.selection(conf["model"])
+    offer = "" if live else model.offer(best)
+    print(f"{BOLD}Тропоклад OS{END}  агент {mode}, нейросеть {mine}"
           f"{' не скачана' if offer else f' ещё качается {model.progress()}'.rstrip() if not live and model.waiting() else ''}")
     if offer:
         print(f"Сама она не скачается, нужно {offer}. Скачать: sudo tropo model auto")
@@ -494,7 +473,7 @@ def cmd_yes(a: argparse.Namespace) -> None:
     if any(n == "update_system" for n, _ in proposed):
         screen = lines_screen(True) if a.lines else agent.Screen(ask=yes)
         try:
-            plan, _, _ = games.prepare(steam_plan(proposed))
+            plan, _, _ = games.prepare(actions.steam_plan(proposed))
         except (OSError, ValueError) as error:
             raise TropoError(str(error)) from error
         if plan is None:
@@ -506,21 +485,23 @@ def cmd_yes(a: argparse.Namespace) -> None:
     if not done.ok:
         return _crew_reply(a, f"Не вышло: {done.text}")
     steps = json.loads(journal.get(done.id)["steps"])
-    verified = proven(steps)
+    verified = actions.proven(steps)
     said = {True: "Сделал, проверил.", False: "По журналу сделано, а на деле нет.", None: "Сделал."}[
         verified]
-    if steam_plan(steps):
-        said = steam_result(verified) + "."
+    if actions.steam_plan(steps):
+        said = actions.steam_result(verified) + "."
     if any(n == "update_system" for n, _ in steps):
         said += "\n" + done.text
     _crew_reply(a, said if a.lines else f"{said} Отменить: sudo tropo undo {done.id}")
 
 
-def about(num: str, text: str) -> str:
+def about(num: str, text: str, snapshots: dict | None = None) -> str:
     """Подпись снимка по-русски. В самом снимке она латиницей, иначе её не прочтёт меню загрузки."""
-    if found := journal.snapshots().get(int(num)):
+    if snapshots is None:
+        snapshots = journal.snapshots()
+    if found := snapshots.get(int(num)):
         when, row = found
-        return f"{when} {row['id']}: {'; '.join(describe(n, a) for n, a in json.loads(row['steps']))}"
+        return f"{when} {row['id']}: {'; '.join(actions.describe(n, a) for n, a in json.loads(row['steps']))}"
     if text.startswith("before undo "):
         return f"перед отменой изменения {text.split()[-1]}"
     return {"clean install": "чистая установка"}.get(text, text)
@@ -528,8 +509,14 @@ def about(num: str, text: str) -> str:
 
 def cmd_snapshots(_: argparse.Namespace) -> None:
     root()
-    for s in snap.listing():
-        print(f"{s['num']:>4}  {s['date'][:16]}  {about(s['num'], s['text'])}")
+    rows = snap.listing()
+    snapshots = journal.snapshots() if rows else {}
+    for s in rows:
+        # Snapper создаёт снимок раньше, чем движок успевает записать его номер.
+        if (int(s["num"]) not in snapshots and s.get("type") != "single"
+                and s["text"].startswith(("before ", "after ", "interrupted "))):
+            snapshots = journal.snapshots()
+        print(f"{s['num']:>4}  {s['date'][:16]}  {about(s['num'], s['text'], snapshots)}")
 
 
 def cmd_rollback(a: argparse.Namespace) -> None:
@@ -580,6 +567,13 @@ def _find_status(row: dict) -> str:
         return "не проверено"
     label = "проверено" if row["checked"] else "подтверждено"
     return f"{label} {day[8:10]}.{day[5:7]}"
+
+
+class _Kinds:
+    """Список нужен только для finds --kind и справки по находкам."""
+
+    def __iter__(self):
+        yield from finds.KINDS
 
 
 def cmd_finds(a: argparse.Namespace) -> None:
@@ -676,7 +670,9 @@ def cmd_hands(a: argparse.Namespace) -> None:
 
 def cmd_model(a: argparse.Namespace) -> None:
     if not a.name:
-        print(f"Сейчас: {model.name()}\nПод этот компьютер: {model.pick(*model.memory_gb())['name']}. Почему: tropo pc")
+        mine, best = model.selection(base.load_config()["model"])
+        best = best or model.pick(*model.memory_gb())
+        print(f"Сейчас: {mine}\nПод этот компьютер: {best['name']}. Почему: tropo pc")
         return
     root()
     best = model.pick(*model.memory_gb())
@@ -688,8 +684,10 @@ def cmd_model(a: argparse.Namespace) -> None:
             return
         base.write_atomic(model.AGREED, "")     # прервётся: служба продолжит при следующей загрузке
     if a.background:
-        base.sh("systemctl", "start", "--no-block", "tropo-setup.service")
-        print(f"Качаю {want}, {model.size(best)}. Можно заниматься своим делом.")
+        if not base.sh("systemctl", "start", "--no-block", "tropo-setup.service").ok:
+            model.AGREED.unlink(missing_ok=True)
+            raise TropoError("Не удалось запустить загрузку модели. Попробуй ещё раз.")
+        print(f"Запросил загрузку {want}, {model.size(best)}. Можно заниматься своим делом.")
         return
     model.pull(want, print)
     base.set_option("model", "name", "auto")
@@ -938,13 +936,13 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--welcome", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--form", help=argparse.SUPPRESS)
     s.add_argument("--days", type=int, default=7)
-    s.add_argument("--kind", choices=list(finds.KINDS))
+    s.add_argument("--kind").choices = _Kinds()  # иначе argparse переберёт список при создании команды
     s.add_argument("-n", type=int, default=30)
     s.add_argument("--json", action="store_true", help="для программ")
     s.add_argument("--note", action="store_true", help=argparse.SUPPRESS)
     add("club", cmd_club, "лента клуба по личному ключу; off, чтобы отключить").add_argument(
         "what", nargs="?", choices=["off", "pull"])
-    s = add("move", movein.run, "забрать файлы и закладки из Windows")
+    s = add("move", lambda a: movein.run(a), "забрать файлы и закладки из Windows")
     s.add_argument("--go", nargs="*", metavar="НОМЕР", help="выбрать разделы и скопировать")
     s.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     s.add_argument("--mount", action="store_true", help=argparse.SUPPRESS)
@@ -995,7 +993,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         args.run(args)
-    except (TropoError, engine.Refused) as e:
+    except (TropoError, Refused) as e:
         print(e, file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):

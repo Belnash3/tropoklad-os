@@ -181,10 +181,19 @@ sealed class Room : IRoom
     public Result Start(string name)
     {
         List<App> found = Run(() => _apps.Find(name));
-        if (found.Count == 0) return new("такой программы на компьютере нет", false);
-        if (found.Count > 1) return new("подходит несколько, назови точно: " + string.Join(", ", found.Take(6).Select(a => a.Name)), false);
-        Say("Открываю " + found[0].Name);
-        return Open(() => Apps.Start(found[0]));
+        var (app, no) = Pick(found);
+        if (app == null) return no!;
+        Say("Открываю " + app.Name);
+        return Open(() => Apps.Start(app));
+    }
+
+    /// <summary>Что из найденного запускать. Запрет смотрим до запуска: иначе окно командной строки откроется и останется на столе.</summary>
+    public static (App? App, Result? No) Pick(List<App> found)
+    {
+        if (found.Count == 0) return (null, new("такой программы на компьютере нет", false));
+        List<App> free = found.Where(a => Permit.Start(a) == "").ToList();
+        if (free.Count == 0) return (null, new(Permit.Start(found[0]), false, human: true));
+        return found.Count == 1 ? (free[0], null) : (null, new("подходит несколько, назови точно: " + string.Join(", ", free.Take(6).Select(a => a.Name)), false));
     }
 
     public Result Site(string address)
@@ -223,7 +232,7 @@ sealed class Room : IRoom
     Result Enter(Pane pane)
     {
         string no = Permit.Enter(pane.Exe, Win.Elevated(pane.Process));
-        if (no != "") return new(no, false);
+        if (no != "") return new(no, false, human: true);
         _exe = pane.Exe;
         if (!Raise(pane)) return new("окно не вышло вперёд", false);
         Wait(200);

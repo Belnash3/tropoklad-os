@@ -1,6 +1,7 @@
 """Руки малыша: настоящий стол и настоящая система не трогаются, вместо команд записи о них."""
 
 import json
+import math
 import os
 import time
 import unittest
@@ -251,7 +252,7 @@ class Desk(test_malysh_memory.Memory):
         self.assertEqual(said.say, "Напомню через 1 мин: чай.")
         row = json.loads((memory.home() / "reminders.json").read_text())[0]
         timer = self.called("systemd-run")[0]
-        self.assertIn(f"--on-calendar=@{int(row['at'])}", timer)
+        self.assertIn(f"--on-calendar=@{math.ceil(row['at'])}", timer)
         self.assertIn(f"--unit={desk.UNIT}{row['id']}", timer)
         self.assertEqual(desk.news(), "")
         self.assertEqual(len(self.called("systemd-run")), 2)  # будильник пропал вместе с перезагрузкой: завели снова
@@ -271,15 +272,18 @@ class Desk(test_malysh_memory.Memory):
         self.assertEqual(desk.reminders("cancel").say, "Снял напоминания: 2.")
         self.assertEqual(desk.reminders().say, "Напоминаний нет.")
         self.replies["systemd-run"] = 1, ""
-        self.assertFalse(desk.remind("не заведётся", seconds=60).ok)
-        self.assertEqual(desk.reminders().say, "Напоминаний нет.")
+        self.assertIn("с задержкой", desk.remind("не заведётся", seconds=60).say)      # запись цела, её подберёт виджет
+        self.assertIn("не заведётся", desk.reminders().say)
 
     def test_fire_without_widget(self):
         desk.remind("чай", seconds=60)
         number = json.loads((memory.home() / "reminders.json").read_text())[0]["id"]
         desk.fire(number)
+        self.assertFalse(self.called("notify-send"))        # срок ещё не вышел
+        with patch.object(desk.time, "time", return_value=time.time() + 61):
+            desk.fire(number)
+            desk.fire(number)
         self.assertEqual(self.called("notify-send")[0][-1], "чай")
-        desk.fire(number)
         self.assertEqual(len(self.called("notify-send")), 1)
 
     # ---------- с вопросом
@@ -414,7 +418,8 @@ class Desk(test_malysh_memory.Memory):
 
     def test_only_known_tools(self):
         self.assertFalse({"run_command", "write_config"} & {t["function"]["name"] for t in desk.TOOLS})
-        self.assertEqual({t["function"]["name"] for t in desk.TOOLS}, set(desk.HANDS))
+        # Страницы настроек нейросеть видит, только когда просят о них, а уточняющий вопрос задаём сами.
+        self.assertEqual({t["function"]["name"] for t in desk.TOOLS} | {"open_settings", "vopros", "help_local"}, set(desk.HANDS))
 
     # ---------- разговор с руками
 

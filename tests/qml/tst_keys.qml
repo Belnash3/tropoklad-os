@@ -24,8 +24,11 @@ Item {
     TestCase {
         name: "Keys"
         when: windowShown
+        function rows(): Item {
+            return findChild(form.contentItem, "rows");
+        }
         function fields() {
-            return form.contentItem.children.filter(item => item.visible && !!item.placeholderText)
+            return rows().children.filter(item => item.visible && !!item.placeholderText)
                 .map(item => item.placeholderText);
         }
         function cleanup() {
@@ -38,11 +41,11 @@ Item {
                        model: "known", expires: "", warn: "сохраняет переписку"});
             tryCompare(form, "opened", true);
             compare(fields(), ["Ключ"]);
-            const key = form.contentItem.children.find(item => item.placeholderText === "Ключ");
+            const key = rows().children.find(item => item.placeholderText === "Ключ");
             verify(key.activeFocus);
             key.text = "test-only";
             compare(sent.count, 0);
-            form.contentItem.children.find(item => item.text === "Подробнее").click();
+            rows().children.find(item => item.text === "Подробнее").click();
             compare(fields().length, 5);
             findChild(form.contentItem, "submitKey").click();
             compare(sent.count, 1);
@@ -58,7 +61,7 @@ Item {
             compare(sent.count, 0);
             compare(form.showAddress, !data.found);
             compare(form.baseUrl, data.found ? "https://api.example.org/v1" : "");
-            const key = form.contentItem.children.find(item => item.placeholderText === "Ключ");
+            const key = rows().children.find(item => item.placeholderText === "Ключ");
             key.text = "test-only";
             const button = findChild(form.contentItem, "submitKey");
             compare(button.enabled, data.found);
@@ -66,7 +69,7 @@ Item {
                 button.click();
                 compare(JSON.parse(sent.signalArguments[0][0]).model, "");
             } else {
-                verify(form.contentItem.children.some(item => item.visible && item.text === "Открыть страницу сервиса"));
+                verify(rows().children.some(item => item.visible && item.text === "Открыть страницу сервиса"));
             }
         }
         function test_choice_data() {
@@ -91,7 +94,7 @@ Item {
             talk.hear(JSON.stringify({models: [], required: true}));
             const row = choice.children.find(item => item.children.some(child => child.text === "Сохранить"));
             const name = row.children.find(item => item.placeholderText === "Имя модели");
-            verify(name.activeFocus);
+            tryVerify(() => name.activeFocus);
             keyClick(Qt.Key_Return);
             compare(talk.response, "");
             name.text = "org/model";

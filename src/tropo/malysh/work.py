@@ -17,9 +17,10 @@ import struct
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
-from . import desk, memory
+from . import desk, launch, memory
 
 ROUNDS, SECONDS, TOKENS, CLICKS = 9, 120, 15_000, 40         # пределы на одно дело
 FEW = 3                                        # кнопок в списке меньше: программа о себе молчит, нужен снимок
@@ -59,6 +60,7 @@ _S, _I = {"type": "string"}, {"type": "integer"}
 TOOLS = [
     _tool("click", "Нажать", number=_I),
     _tool("write", "Щёлкнуть по полю и напечатать", number=_I, text=_S),
+    _tool("more", "Показать ещё — следующую часть списка"),
     _tool("picture", "Посмотреть на экран картинкой"),
     _tool("click_at", "Нажать в точку снимка. what: что там", x=_I, y=_I, what=_S),
     _tool("type", "Напечатать туда, где сейчас мигает курсор", text=_S),
@@ -118,7 +120,6 @@ class Room:
     """Экран Тропо с одной программой в коробке."""
     role, tools, space, more = ROLE, TOOLS, "1500M", ()
     rounds, seconds, tokens = ROUNDS, SECONDS, TOKENS
-    soft = False                                               # на запрет не останавливаться, а искать другой путь
 
     def __init__(self, program: str) -> None:
         self.hands = _hands()
@@ -182,7 +183,7 @@ class Room:
         return seen
 
     def spot(self, r: dict):
-        return self.hands.Spot(self.program, r["role"], r["name"] or ("поле" if r["role"] in self.hands.WRITABLE else ""),
+        return self.hands.Spot(self.program, r["role"], _label(r) or ("поле" if r["role"] in self.hands.WRITABLE else ""),
                                tuple(r["box"]))
 
     def _signs(self, *signs: int) -> None:
@@ -251,28 +252,82 @@ TEXTS = {"static", "paragraph", "label", "status bar", "heading", "section", "no
          "description value", "article"}
 
 
-def listing(rows: list[dict]) -> str:
-    """Экран словами. Простой текст идёт строкой без номера: нажимать на нём нечего.\
- Ключи и пароли вырезаем так же, как из разговора."""
-    out, last = [], ""
+PAGE, CHARS = 60, 4000
+
+
+def _label(r: dict) -> str:
+    return r["name"] or (" ".join(r["text"].split()) if r["role"] == "list item" else "")
+
+
+def _identity(r: dict) -> tuple:
+    return r["role"], r["name"], r["text"], tuple(r["box"])
+
+
+def _entries(rows: list[dict], numbers: dict) -> list[tuple]:
+    """Номер остаётся у одной кнопки на всё дело, даже если список перестроился."""
+    entries, last = [], ""
+    highest = max(numbers.values(), default=0)
+    counts = Counter(_identity(r)[:3] for r in rows if r["role"] in PRESS)
+    previous = Counter(key[:3] for key in numbers)
+    unique = {key[:3]: key for key in numbers if previous[key[:3]] == 1}
     for n, r in enumerate(rows, 1):
+        role = r["role"]
         text = " ".join(r["text"].split())[:300]
-        if r["role"] in PRESS:
-            if r["role"] == "list item" and not r["name"]:
+        if role in PRESS:
+            label = _label(r)
+            if role == "list item" and not label:
                 continue
-            out.append(f"{n}. {r['role']}" + (f" «{r['name']}»" if r["name"] else "")
-                       + (f": {text}" if text and text != r["name"] else "")
-                       + (" включено" if r["on"] else "") + ("" if r["can"] else " недоступно"))
+            key = _identity(r)
+            if key not in numbers and counts[key[:3]] == 1 and key[:3] in unique:
+                numbers[key] = numbers.pop(unique[key[:3]])
+            if key not in numbers:
+                highest = numbers[key] = max(n, highest + 1)
+            number = numbers[key]
+            value = (f"{number}. «{label}»" + (f": {text}" if text and text != label else "")
+                     + (" включено" if r["on"] else "") + ("" if r["can"] else " недоступно"))
+            entries.append((number, role, value, r))
             last = r["name"] or text
-        elif r["role"] in TEXTS and (text := text or r["name"]):
-            if text in last:                                   # подпись той же кнопки, второй раз не нужна
-                continue
-            if out and out[-1].startswith("| ") and len(out[-1]) < 600:
-                out[-1] += " " + text
-            else:
-                out.append("| " + text)
+        elif role in TEXTS and (text := text or r["name"]) and text not in last:
+            entries.append((None, "|", text, r))
             last = text
-    return memory.hide("\n".join(out[:170]))[:12_000] or "Ничего не видно."
+    # Секрет может занимать несколько строк и пересекать границу страницы.
+    if not entries:
+        return []
+    safe = memory.hide("\n".join(value for _, _, value, _ in entries)).split("\n")
+    if len(safe) != len(entries):
+        raise Halt("Не могу безопасно показать строки окна. Дальше нужен ты.")
+    return [(number, role, value, row) for (number, role, _, row), value in zip(entries, safe, strict=True)]
+
+
+def _page(entries: list[tuple], start: int) -> tuple[str, dict, int]:
+    """Режем только между строками. Номера берём из тех же строк, что отправляем."""
+    lines, visible, previous, size = [], {}, "", 0
+    end = start
+    for number, role, value, row in entries[start:start + PAGE]:
+        join = role == previous and len(lines[-1]) + len(value) < 500
+        prefix = (" " if role == "|" else " | ") if join else f"{role} "
+        part = prefix + value
+        if size + len(part) + 1 > CHARS:
+            break
+        if join:
+            lines[-1] += part
+        else:
+            lines.append(part)
+        if number is not None and value.startswith(f"{number}. "):
+            visible[number] = row
+        previous = role
+        size += len(part) + 1
+        end += 1
+    text = memory.hide("\n".join(lines)) or "Ничего не видно."
+    if end < len(entries):
+        text += f"\nСкрыто ещё {len(entries) - end}. Вызови more."
+    if start:
+        text = f"Пропущено до этой части {start}.\n" + text
+    return text, visible, end
+
+
+def listing(rows: list[dict]) -> str:
+    return _page(_entries(rows, {}), 0)[0]
 
 
 def _flat(text: str) -> str:
@@ -283,7 +338,7 @@ SAVE = re.compile(r"\b(сохранить|экспорт|save|export)", re.I)
 NO_SAVE = "сохранять тут некуда: после работы всё исчезнет. Остальное сделано: done, не сделано: продолжай без сохранения"
 
 
-def _point(room: Room, args: dict, rows: list[dict], image: bytes) -> str:
+def _point(room: Room, args: dict, rows: list[dict], image: bytes, hidden: set) -> str:
     """Нажать по снимку. Запрет тот же: смотрим, какая кнопка под точкой, а нет её в списке, читаем надписи рядом."""
     try:
         x, y = int(args["x"]), int(args["y"])
@@ -292,10 +347,13 @@ def _point(room: Room, args: dict, rows: list[dict], image: bytes) -> str:
     wide, high = room.hands.SIZE
     if not (2 < x < wide - 2 and 2 < y < high - 2):
         return "это мимо экрана"
-    inside = [r for r in rows if r["role"] in PRESS and r["name"]
+    inside = [r for r in rows if r["role"] in PRESS
               and r["box"][0] <= x <= r["box"][0] + r["box"][2]
               and r["box"][1] <= y <= r["box"][1] + r["box"][3]]
-    near = ([min(inside, key=lambda r: r["box"][2] * r["box"][3])["name"]]
+    if any(_identity(r) in hidden for r in inside):
+        return "кнопки нет в текущей части списка"
+    inside = [r for r in inside if _label(r)]
+    near = ([_label(min(inside, key=lambda r: r["box"][2] * r["box"][3]))]
             if inside else [w for w, a, b in room.read(image) if abs(a - x) < 110 and abs(b - y) < 22])
     if SAVE.search(" ".join([str(args.get("what", "")), *near])):
         return NO_SAVE
@@ -309,10 +367,13 @@ def _point(room: Room, args: dict, rows: list[dict], image: bytes) -> str:
     return "сделал"
 
 
-def _step(room: Room, name: str, args: dict, rows: list[dict], image: bytes = b"") -> str:
+def _step(room: Room, name: str, args: dict, rows: list[dict], image: bytes, visible: dict) -> str:
     """Одно действие. Возвращает, что вышло, словами для нейросети."""
-    if name == "click_at":
-        return _point(room, args, rows, image) if image else "сначала picture: снимка ещё нет"
+    if name in ("go", "search"):
+        return "такого инструмента нет"
+    hidden = {_identity(r) for r in rows if r["role"] in PRESS} - {_identity(r) for r in visible.values()}
+    if name == "click_at":                                     # запрет смотрим по тому, что на экране сейчас
+        return _point(room, args, room.look(), image, hidden) if image else "сначала picture: снимка ещё нет"
     if name == "scroll":
         room.desk.say("Листаю")
         room.scroll(args.get("to") != "up")
@@ -331,26 +392,38 @@ def _step(room: Room, name: str, args: dict, rows: list[dict], image: bytes = b"
             return "нет такой клавиши"
         if any(r["role"] == "password text" for r in rows):
             raise Halt("Здесь спрашивают пароль. Это только ты сам.")
-        if args["name"] in ("enter", "space") and (at := next((r for r in rows if r["focus"] and r["name"]), None)):
-            room.hands.permit(room.spot(at), [])               # Enter нажимает выбранную кнопку: запрет тот же
+        # Enter нажимает выбранную кнопку: запрет тот же. Выбор мог смениться после прошлого действия, смотрим заново.
+        if args["name"] in ("enter", "space") and (at := next((r for r in room.look() if r["focus"]), None)):
+            if at["role"] == "password text":
+                raise Halt("Здесь спрашивают пароль. Это только ты сам.")
+            if _identity(at) in hidden:
+                return "кнопки нет в текущей части списка"
+            if SAVE.search(_label(at)):
+                return NO_SAVE
+            if _label(at):
+                room.hands.permit(room.spot(at), [])
+            elif "button" in at["role"]:
+                return "у выбранной кнопки нет названия, вслепую не нажимаю"
         room.desk.say("Жму клавишу")
         room.key(args["name"])
         return "нажал"
-    try:
-        old = rows[int(args["number"]) - 1] if int(args["number"]) > 0 else None
-    except (KeyError, ValueError, TypeError, IndexError):
-        old = None
-    if not old or old["role"] not in PRESS:
-        return "такого номера нет, нажимать нечего"
-    if SAVE.search(old["name"]):
+    number = args.get("number")
+    old = visible.get(number) if type(number) is int else None
+    if not old:
+        return "такого номера в текущем списке нет"
+    if SAVE.search(_label(old)):
         return NO_SAVE
     if why := room.may(old):
         return why
     now = room.look()                                          # экран мог поменяться: ищем то же самое заново
-    same = [r for r in now if (r["role"], r["name"]) == (old["role"], old["name"])]
-    if not same:
-        return "этого на экране уже нет, смотри новый список"
-    new = min(same, key=lambda r: abs(r["box"][0] - old["box"][0]) + abs(r["box"][1] - old["box"][1]))
+    key = _identity(old)
+    same = [r for r in now if _identity(r) == key]
+    if not same:                                               # сдвинулась: верим, только если с такой надписью она одна
+        named = [[r for r in some if _identity(r)[:3] == key[:3]] for some in (rows, now)]
+        same = named[1] if len(named[0]) == len(named[1]) == 1 else []
+    if len(same) != 1:
+        return "кнопка изменилась или неразличима, смотри новый список"
+    new = same[0]
     if not new["can"]:
         return "сейчас не нажимается"
     around = [room.spot(r) for r in now if r["role"] in room.hands.WRITABLE | {"password text"}]
@@ -370,6 +443,9 @@ def _step(room: Room, name: str, args: dict, rows: list[dict], image: bytes = b"
 def _quote(text: str) -> set[str]:
     """Надпись из seen. Нейросеть порой переписывает строку списка целиком: «2. text: 42»."""
     text = str(text)
+    compact = re.fullmatch(r"\s*(?:[a-z ]+ )?\d+\. «([^»]*)»(?:: (.*))?", text)
+    if compact:
+        return {_flat(q) for q in compact.groups() if q}
     row = re.match(r"\s*\d+\. [a-z ]+(?:«(.*?)»)?(?:: (.*))?$", text)
     return {q for q in map(_flat, (row.groups() if row else (text,))) if q} if text.strip() else set()
 
@@ -411,8 +487,7 @@ def _glue(rows: list[dict], fresh: list[dict]) -> list[str]:
     return [" ".join(row).replace("|", " ") for row in out if len(row) > 1]
 
 
-def _view(title: str, rows: list[dict], image: bytes) -> dict:
-    text = title + listing(rows)
+def _view(text: str, image: bytes) -> dict:
     if not image:
         return {"role": "user", "content": text}
     return {"role": "user", "content": [{"type": "text", "text": text}, {"type": "image_url", "image_url": {
@@ -426,14 +501,21 @@ def _work(room: Room, task: str, ask) -> desk.Result:
     # программа о себе молчит: сразу смотрим картинкой
     blind = sum(r["role"] in PRESS and bool(r["name"]) for r in rows) < FEW
     image = room.picture() if blind else b""
-    talk = [{"role": "system", "content": room.role.format(name=room.name, task=task)}, _view("На экране:\n", rows, image)]
-    for _ in range(room.rounds):
+    talk = [{"role": "system", "content": room.role.format(name=room.name, task=task)}]
+    numbers, start = {}, 0
+    entries = _entries(rows, numbers)
+    remaining = room.rounds
+    while remaining:
+        remaining -= 1
         if time.monotonic() > end:
             raise Halt("Вожусь слишком долго, остановился.")
         if spent > room.tokens:
             raise Halt("Дело съело слишком много токенов, остановился.")
         room.desk.say("Думаю")
-        message = ask(talk, tools=room.tools, tool_choice="auto", temperature=0.2)
+        text, visible, following = _page(entries, start)
+        # «Показать ещё» даём, только когда есть что: на коротком окне лишний инструмент сбивает и стоит денег.
+        tools = [t for t in room.tools if following < len(entries) or t["function"]["name"] != "more"]
+        message = ask([*talk, _view("На экране:\n" + text, image)], tools=tools, tool_choice="auto", temperature=0.2)
         spent += int(message.get("spent") or 0)
         _work.spent = spent
         calls = (message.get("tool_calls") or [])[:20]
@@ -442,7 +524,7 @@ def _work(room: Room, task: str, ask) -> desk.Result:
                      {"role": "user", "content": "Ответь инструментом: click, write, key, done или human."}]
             continue
         talk.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
-        acted, stop, want, did = False, False, blind, []
+        acted, stop, want, more, did = False, False, blind, False, []
         for call in calls:
             try:
                 name, args = call["function"]["name"], json.loads(call["function"]["arguments"] or "{}")
@@ -451,6 +533,10 @@ def _work(room: Room, task: str, ask) -> desk.Result:
                 name, args = "", {}
             if stop:
                 what = "пропустил: сначала посмотри новый список"
+            elif name == "more":
+                more = not acted and following < len(entries)
+                what = "покажу дальше" if more else "посмотри текущий список"
+                stop = True
             elif name == "picture":
                 want, what = True, "снимок придёт следом"
             elif name in ("click", "write", "key", "click_at", "type", "scroll", "go", "search"):
@@ -458,14 +544,14 @@ def _work(room: Room, task: str, ask) -> desk.Result:
                 if clicks > CLICKS or time.monotonic() > end:
                     raise Halt("Нажимаю слишком много, остановился.")
                 try:
-                    what = room.do(name, args) or _step(room, name, args, rows, image)
-                except room.hands.Stop as ban:
-                    if not room.soft:
-                        raise
-                    what = f"{ban} Найди другой путь, а если его нет: human."
+                    custom = room.do(name, args) if name in ("go", "search") else None
+                    what = custom or _step(room, name, args, rows, image, visible)
+                except room.hands.Miss as miss:                # промахнулась сама: пусть поправит. Запрет дело останавливает
+                    what = f"{miss} Исправь и повтори."
                 acted = True
                 number = args.get("number")
-                did.append((name, rows[number - 1]["name"] if isinstance(number, int) and 0 < number <= len(rows) else str(args)))
+                target = visible.get(number) if type(number) is int else None
+                did.append((name, target["name"] if target else str(args)))
                 stop = what not in ("сделал", "нажал")
             elif name == "human":
                 return desk.Result(
@@ -476,8 +562,6 @@ def _work(room: Room, task: str, ask) -> desk.Result:
                 # Надпись, которая была и до нажатий, ничего не доказывает: берём только то, что изменилось.
                 fresh = [r for r in rows if not clicks or (_flat(r["name"]), _flat(r["text"]), r["on"]) not in first]
                 seen, words = _quote(args.get("seen", "")), [r[k] for r in fresh for k in ("name", "text")]
-                # строка списка бывает склеена из нескольких надписей
-                words += [x.removeprefix("| ") for x in listing(fresh).splitlines()]
                 stale = {w for row in first for w in row[:2]} if clicks else set()
                 answer, short = " ".join(str(args.get("answer", "")).split())[:300], 4
                 if _shown({s.replace("|", "") for s in seen}, _glue(rows, fresh)):
@@ -502,13 +586,16 @@ def _work(room: Room, task: str, ask) -> desk.Result:
         if did and rounds[-3:] == [did] * 3:
             raise Halt("Три раза подряд делаю одно и то же, не выходит. Остановился.")
         time.sleep(0.4)
-        rows = room.look()
-        # Прошлые списки больше не нужны: каждый стоит токенов.
-        for m in talk[1:]:
-            if m["role"] == "user" and str(m["content"]).startswith(("На экране", "[{")):
-                m["content"] = "Прошлый список убран."
+        current = room.look()
+        if current != rows:
+            if list(map(_identity, current)) != list(map(_identity, rows)):
+                start, more = 0, False
+            rows = current
+            entries = _entries(rows, numbers)
+        if more and following > start:
+            start = following
+            remaining += 1  # Листание без действий ограничено временем и токенами.
         image = room.picture() if want else b""
-        talk.append(_view("На экране теперь:\n", rows, image))
     raise Halt("Попробовал по-разному, не выходит. Остановился.")
 
 
@@ -534,6 +621,8 @@ def use_app(name: str = "", task: str = "", **_) -> desk.Result:
     if len(found) != 1:
         return desk.Result("Подходит несколько: " + ", ".join(a.name for a in found[:4]) + ". Какую взять?" if found
                            else f"Программы «{str(name)[:40]}» у тебя не нашёл.", False)
+    if found[0].blocked:
+        return desk.Result(launch.ONLY_HUMAN, False, blocked=True)
     if found[0].kinds & NOT_HERE:
         return desk.Result(f"{found[0].name}: в такой программе мышью пока не работаю. Могу открыть её тебе.", False)
     if not task:
@@ -566,6 +655,8 @@ def _alone(make, task: str, halt) -> desk.Result:
         hands.CLICKABLE.add(room.program)                      # только в этом процессе: в коробке нажимать можно
         with room:
             return _work(room, task, talk.ask)
+    except hands.Stop as ban:                                  # запрет: остальные просьбы из той же пачки не делаем
+        return desk.Result(str(ban), False, blocked=True)
     except (Halt, talk.Trouble, hands.TropoError) as why:      # TropoError: и запрет permit(), и занятый экран
         return desk.Result(str(why), False)
     finally:

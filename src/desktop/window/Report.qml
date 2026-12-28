@@ -135,6 +135,7 @@ QQC.Frame {
         title: "Что случилось?"
         modal: true
         focus: true
+        onOpened: words.forceActiveFocus()
         onClosed: words.clear()
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
@@ -157,11 +158,13 @@ QQC.Frame {
                 Accessible.name: "Что случилось"
                 wrapMode: TextEdit.Wrap
                 clip: true
+                KeyNavigation.priority: KeyNavigation.BeforeItem
+                KeyNavigation.tab: collect
                 Keys.onPressed: event => {      // Enter собирает отчёт, как в нижнем поле. Новая строка: Shift+Enter
                     if (![Qt.Key_Return, Qt.Key_Enter].includes(event.key) || event.modifiers & Qt.ShiftModifier)
                         return;
                     event.accepted = true;
-                    collect.clicked();
+                    if (collect.enabled) collect.click();
                 }
                 background: Rectangle {
                     color: Kirigami.Theme.backgroundColor
@@ -174,6 +177,7 @@ QQC.Frame {
                 QQC.Button {
                     id: collect
                     objectName: "collectWords"
+                    enabled: ask.opened && !card.conversation.busy
 
                     text: "Собрать отчёт"
                     highlighted: true

@@ -34,7 +34,7 @@ Window {
     }
     TaskManager.ScreencastingRequest {
         id: cast
-        outputName: Qt.application.screens[0].name
+        outputName: eye.screen.name
         onNodeIdChanged: console.warn("NODE " + cast.nodeId)
     }
     TaskManager.TasksModel {

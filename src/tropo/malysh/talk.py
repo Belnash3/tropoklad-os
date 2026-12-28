@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import desk, memory
+from . import desk, memory, spravka
 
 GATE = os.environ.get("TROPO_GATE", "http://127.0.0.1:17841/v1")
 KEY = Path(os.environ.get("TROPO_GATE_KEY", Path.home() / ".config/tropo/gate.key"))
@@ -30,10 +30,11 @@ NO_HANDS = ("- Руки у тебя есть: на своём маленьком
 HANDS = """- У тебя есть руки: мышь на твоём маленьком экране, программы, сайты, папки, громкость,\
  музыка, таймеры, столы{more}.
   Просят что-то из этого: сразу вызывай инструмент, без вопросов и обещаний. Что вышло, человеку скажет сам компьютер.
+- Ответили, что это делает только человек: другой путь не ищи, так ему и скажи.
 - Без вызова инструмента ничего не происходит: никогда не говори «открыл», «поставил», «сделал», если не вызвал его.
 - Произвольных команд не выполняешь, файлы человека не удаляешь и не читаешь, людям не пишешь, деньги не трогаешь. Просят такое:
   откажись одной фразой и предложи, чем можешь помочь."""
-MORE = ", установка и удаление программ, перезапуск служб"
+MORE = ", проверка компьютера, установка и удаление программ, перезапуск служб"
 GUEST = """
 - Ставить, удалять программы и перезапускать службы на этом компьютере может только его хозяин, а говоришь ты не с ним.
   Такого не обещай. Попросят: скажи это и предложи позвать хозяина."""
@@ -122,7 +123,7 @@ def ask(messages: list[dict], **more) -> dict:
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=150) as answer:
             got = json.load(answer)
-            return {**got["choices"][0]["message"], "spent": (got.get("usage") or {}).get("total_tokens", 0),
+            said = {**got["choices"][0]["message"], "spent": (got.get("usage") or {}).get("total_tokens", 0),
                     "cut": got["choices"][0].get("finish_reason") == "length"}
     except urllib.error.HTTPError as error:
         with error:
@@ -144,6 +145,11 @@ def ask(messages: list[dict], **more) -> dict:
         raise Trouble(_asleep(CLOSED)) from None
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         raise Trouble("Ответ потерялся по дороге. Спроси ещё раз.") from None
+    if said["cut"] and not said.get("content") and not said.get("tool_calls") and "reasoning_effort" not in more:
+        with contextlib.suppress(Unfit):       # всё место ушло на размышления: один раз просим ответить сразу
+            again = ask(messages, **more, reasoning_effort="none")
+            return {**again, "spent": said["spent"] + again["spent"]}
+    return said
 
 
 # Начало запроса не меняется, и сервис берёт его из кэша, это раз в тридцать дешевле. Поэтому время и градусы идут в конец.
@@ -188,8 +194,9 @@ def tidy() -> None:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-YES = re.compile(r"(?:да|ага|угу|давай|ок|окей|конечно|делай|ставь|удаляй|поехали|yes)(?:[\s,]+(?:да|давай|делай|ставь|удаляй))?")
-NO = re.compile(r"(?:нет|не|не надо|не нужно|отмена|отбой|стоп|no)(?:[\s,]+(?:не надо|спасибо|передумал\w*))?")
+YES = re.compile(r"(?:да|ага|угу|давай|ок|окей|конечно|делай|ставь|удаляй|поехали|yes|lf)"
+                 r"(?:[\s,]+(?:да|давай|делай|ставь|удаляй))?")
+NO = re.compile(r"(?:нет|не|не надо|не нужно|отмена|отбой|стоп|no|ytn)(?:[\s,]+(?:не надо|спасибо|передумал\w*))?")
 
 
 def _calls(message: dict) -> list[tuple[str, dict]]:
@@ -207,18 +214,30 @@ def _hands() -> str:
     return HANDS.format(more=MORE) if desk.mine() else HANDS.format(more="") + GUEST
 
 
+def _pages(clean: str) -> str:
+    """Статьи справки к вопросу. Нейросеть об этой системе сама знает мало и охотно выдумывает кнопки."""
+    if not spravka.asks(clean):
+        return ""
+    rows = [f"- {row['voprosy'][0]}: {row['otvet']}" for row in spravka.book().search(clean, 12)]
+    if not rows:
+        return ""
+    return "\n\n[Из справки этой системы. Подходит: отвечай по ней. Не подходит: о ней не говори.\n" + "\n".join(rows) + "]"
+
+
 def _think(clean: str) -> tuple[str, list[tuple[str, dict]]]:
     """Спросить нейросеть. Вернётся или реплика, или список дел."""
     past, _ = memory.recall()
-    talk = [{"role": "system", "content": system(_hands())}, *past, {"role": "user", "content": f"{clean}\n\n[{facts()}]"}]
+    talk = [{"role": "system", "content": system(_hands())}, *past,
+            {"role": "user", "content": f"{clean}{_pages(clean)}\n\n[{facts()}]"}]
+    tools = desk.tools_for(clean)
     try:
-        message = ask(talk, tools=desk.TOOLS)
+        message = ask(talk, tools=tools)
         said, calls = str(message.get("content") or "").strip(), _calls(message)
         if not calls and CLAIM.search(said):   # говорит, что сделал, а ничего не вызвал
             talk += [{"role": "assistant", "content": said},
                      {"role": "user", "content": "Ты ничего не вызвал, поэтому ничего не произошло. "
                      "Вызови инструмент. Если просили не о деле, ответь на вопрос, не говоря, что сделал."}]
-            message = ask(talk, tools=desk.TOOLS)
+            message = ask(talk, tools=tools)
             said, calls = str(message.get("content") or "").strip(), _calls(message)
             if not calls and CLAIM.search(said):
                 said = "Хотел помочь, но руки не послушались: ничего не сделал. Скажи иначе, например «открой калькулятор»."
@@ -242,7 +261,7 @@ def decide(yes: bool, said: str = "") -> desk.Result:
 
 
 def answer(text: str) -> desk.Result:
-    low = text.casefold().strip(" .!?")
+    low = text.casefold().strip().rstrip(" .!")
     if desk.pending():
         if YES.fullmatch(low) or NO.fullmatch(low):
             return decide(bool(YES.fullmatch(low)), text)
@@ -252,12 +271,17 @@ def answer(text: str) -> desk.Result:
     clean = memory.hide(text)
     calls = desk.quick(clean)
     try:
-        said = ""
-        if not calls:
+        said = "" if calls else spravka.book().answer(clean) or ""
+        if not calls and not said:
             said, calls = _think(clean)
     except Trouble as trouble:
         calls = desk.quick(clean, alone=True)
         if not calls:
+            near = spravka.book().search(clean, 3) if spravka.asks(clean) else []
+            if near:                           # на вопрос из справки отвечаем сами
+                close = "\n".join(f"• {row['voprosy'][0]}" for row in near)
+                return desk.Result(f"Может, ты об этом? Напиши так же, и отвечу:\n{close}\n\n"
+                                   f"На другое пока не отвечу. {trouble}", False)
             return desk.Result(str(trouble), False)
     if calls:
         done = desk.do(calls, text)

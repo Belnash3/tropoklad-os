@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-Item {
+FocusScope {
     id: page
 
     required property int px
@@ -37,6 +37,7 @@ Item {
             objectName: "words"
             width: roll.width
             text: page.reply
+            onTextChanged: roll.contentY = 0
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             readOnly: true
@@ -62,10 +63,15 @@ Item {
                 width: label.implicitWidth + (page.asking ? 8 : 4) * page.px
                 height: label.implicitHeight + 1.6 * page.px
                 color: area.containsMouse ? "#2fae7d" : page.asking && index === 0 ? "#1b5a48" : "#103024"
-                border { width: 1; color: page.asking && index === 0 ? "#69edac" : "#1b5a48" }
+                border { width: activeFocus ? 2 : 1; color: activeFocus ? "#ffffff" : page.asking && index === 0 ? "#69edac" : "#1b5a48" }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData
-                Accessible.onPressAction: area.clicked(null)
+                activeFocusOnTab: true
+                function activate() { page.asking ? page.decided(index === 0) : page.closed(); }
+                Accessible.onPressAction: activate()
+                Keys.onReturnPressed: activate()
+                Keys.onEnterPressed: activate()
+                Keys.onSpacePressed: activate()
 
                 Text {
                     id: label
@@ -80,7 +86,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: page.asking ? page.decided(key.index === 0) : page.closed()
+                    onClicked: key.activate()
                 }
             }
         }

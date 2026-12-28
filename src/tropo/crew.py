@@ -639,29 +639,15 @@ def _details(task, folder, letter, account):
                 question=post.STUCK if account.get("stuck") else post.TIRED if paused else "")
 
 
-def _shelf(owner: int):
-    return post.STATE / f"crew-{owner}.json"
-
-
 def share(task: int) -> None:
     """Последние поручения человека кладём в файл, который виден только ему: окну не нужен пароль, чтобы их показать."""
     account = post.budget(task)
     if account:
         owner = account["owner"]
-        post._write(_shelf(owner), recent(owner=owner), owner=owner)
+        post._write(post._shelf(owner), recent(owner=owner), owner=owner)
 
 
-def mine() -> list[dict]:
-    """Свои поручения без прав root. Чужой файл не откроется, своего может ещё не быть."""
-    try:
-        rows = json.loads(_shelf(os.getuid()).read_text())
-        enabled = load_config()["agent"].get("night_enabled", True)
-        for row in rows:
-            if row["state"].startswith("ждёт ночи"):
-                row["state"] = post.night_status(enabled)
-        return rows
-    except (OSError, ValueError):
-        return []
+mine = post.mine
 
 
 def recent(number=None, owner=None):

@@ -62,6 +62,8 @@ QQC.ApplicationWindow {
     }
 
     function copyWindows() {
+        if (moveJob || !picked.length)
+            return;
         moveJob = String(Date.now()) + Math.floor(Math.random() * 1e6);
         moveText = "Проверяю выбранные папки…";
         mover.connectSource("tropo move --json --job " + moveJob + " --go " + picked.join(" "));
@@ -386,7 +388,7 @@ QQC.ApplicationWindow {
             color: !talk.busy && talk.failed ? root.wrong : root.mint
             Accessible.role: Accessible.AlertMessage
         }
-        ModelChoice { conversation: talk }
+        ModelChoice { conversation: talk; labelColor: root.ink }
         RowLayout {
             visible: talk.question !== ""
             Key { text: "Отмена"; onClicked: talk.answer(false) }

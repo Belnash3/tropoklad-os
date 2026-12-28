@@ -13,14 +13,17 @@ namespace Tropo.Terminal.Malysh;
 /// <summary>Что вышло из просьбы. Слова «открыл» и «сделал» говорит код, и только когда проверил.</summary>
 public sealed class Result
 {
-    public Result(string said, bool ok = true)
+    public Result(string said, bool ok = true, bool human = false)
     {
         Said = said;
         Ok = ok;
+        Human = human;
     }
 
     public string Said { get; }
     public bool Ok { get; }
+    /// <summary>Не поломка, а запрет: это делает только человек.</summary>
+    public bool Human { get; }
 }
 
 public interface IReach

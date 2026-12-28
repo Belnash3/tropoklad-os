@@ -51,6 +51,9 @@ Rectangle {
     Text {
         anchors { right: parent.right; rightMargin: 2 * sheet.px; verticalCenter: parent.verticalCenter }
         text: "↵"
+        Accessible.role: Accessible.Button
+        Accessible.name: "Отправить просьбу"
+        Accessible.onPressAction: sheet.send()
         color: field.text.trim() ? "#69edac" : "#1b5a48"
         font { pixelSize: Math.max(12, 4 * sheet.px); bold: true }
         MouseArea {

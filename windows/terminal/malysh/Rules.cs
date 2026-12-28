@@ -16,15 +16,19 @@ public readonly struct Verdict
     public static readonly Verdict Go = new(Ruling.Go, "");
     public static Verdict Ask(string why) => new(Ruling.Ask, why);
     public static Verdict No(string why) => new(Ruling.No, why);
+    /// <summary>Нельзя именно так: промах самой нейросети, она может исправиться.</summary>
+    public static Verdict Fix(string why) => new(Ruling.No, why, slip: true);
 
-    Verdict(Ruling ruling, string why)
+    Verdict(Ruling ruling, string why, bool slip = false)
     {
         Ruling = ruling;
         Why = why;
+        Slip = slip;
     }
 
     public Ruling Ruling { get; }
     public string Why { get; }
+    public bool Slip { get; }
 }
 
 /// <summary>
@@ -36,9 +40,10 @@ public static partial class Permit
     // Там одна строка или одна кнопка меняет всю систему, открывает чужой компьютер или чужие пароли.
     static readonly HashSet<string> Closed = new(StringComparer.OrdinalIgnoreCase)
     {
-        "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "wsl", "mintty", "putty", "python", "wscript", "mshta",
+        "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "git-bash", "git-cmd", "wsl", "mintty", "putty", "python", "pythonw", "py", "node", "wscript", "cscript", "mshta",
         "regedit", "mmc", "taskmgr", "msconfig", "consent", "credentialuibroker", "logonui", "sechealthui", "securityhealthhost", "msiexec",
         "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost", "tropo",
+        "osk", "tabtip", "textinputhost",   // экранной клавиатурой можно напечатать то, что с обычной запрещено
         "keepass", "keepassxc", "bitwarden", "1password", "lastpass", "dashlane", "enpass", "roboform", "nordpass",
         "anydesk", "teamviewer", "rustdesk", "mstsc", "ledger live", "exodus", "electrum", "trezor suite", "metamask",
     };
@@ -79,6 +84,21 @@ public static partial class Permit
         return elevated ? $"«{Program(exe)}» запущена с правами администратора, туда меня не пускает сама Windows." : "";
     }
 
+    /// <summary>Консоли из Магазина: у них вместо файла имя пакета.</summary>
+    static readonly Regex Store = new(@"^(Microsoft\.WindowsTerminal|Microsoft\.PowerShell|CanonicalGroupLimited\.|TheDebianProject\.|KaliLinux\.)", Any);
+    static readonly Regex Script = new(@"\.(bat|cmd|ps1|vbs|js|wsf|hta|reg|msc)$", Any);
+
+    /// <summary>
+    /// Можно ли агенту запустить программу. Пусто: можно. Смотрим не на имя, а на то, что запускает ярлык:
+    /// «Node.js command prompt» это та же командная строка.
+    /// </summary>
+    public static string Start(App app)
+    {
+        string file = app.Target != "" ? app.Target : app.Id;
+        string name = Regex.Replace(file.Substring(file.LastIndexOfAny(new[] { '\\', '/' }) + 1), @"\.exe$", "", Any);
+        return Closed.Contains(name) || Script.IsMatch(file) || Store.IsMatch(app.Id) ? $"Программу «{Short(app.Name)}» открываешь только ты." : "";
+    }
+
     /// <summary>Поле ввода, которое называется паролем или ключом. Считаем его паролем, даже если буквы в нём видны.</summary>
     public static bool Private(string kind, string name) => kind is "Edit" or "ComboBox" && Secret.IsMatch(name);
 
@@ -103,7 +123,7 @@ public static partial class Permit
     /// </summary>
     public static Verdict Site(string task, string address, bool seen)
     {
-        if (address == "") return Verdict.No("Такой адрес не открываю.");
+        if (address == "") return Verdict.Fix("Такой адрес не открываю.");
         string host = new Uri(address).Host, bare = host.StartsWith("www.", StringComparison.Ordinal) ? host.Substring(4) : host;
         // Целым именем: «a.ru» внутри «ya.ru» это другой сайт.
         return !seen || Regex.IsMatch(task, @"(?<![\w.-])(?:www\.)?" + Regex.Escape(bare) + @"(?![\w-]|\.\w)", Any) ? Verdict.Go : Verdict.Ask($"Открыть сайт {Short(address)}?");
@@ -137,7 +157,7 @@ public static partial class Permit
             // Длинная надпись это чаще заголовок: «Как удалить лишнее с диска». Решит человек.
             return thing.Name.Split(' ').Length > 5 && !Secret.IsMatch(thing.Name) ? Verdict.Ask($"Нажать «{Short(thing.Name)}»?") : Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
         if (Nod.IsMatch(thing.Name)) return Consent(view, thing.Name);
-        if (thing.Box.Width <= 0 || thing.Box.Height <= 0 || !screen.IntersectsWith(thing.Box)) return Verdict.No($"«{Short(thing.Name)}» не видно на экране.");
+        if (thing.Box.Width <= 0 || thing.Box.Height <= 0 || !screen.IntersectsWith(thing.Box)) return Verdict.Fix($"«{Short(thing.Name)}» не видно на экране.");
         // Двойной щелчок в Проводнике запускает что угодно, а расширение файла там часто спрятано.
         if (twice && Is(view.Exe, "explorer")) return Verdict.Ask($"Открыть «{Short(thing.Name)}»?");
         if (string.IsNullOrWhiteSpace(thing.Name) && !Writable.Contains(thing.Kind)) return Verdict.Ask("");
@@ -166,12 +186,12 @@ public static partial class Permit
     {
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
         // Поля у калькулятора нет, он слушает клавиши весь. Пример из цифр и знаков там ничего испортить не может.
-        if (Calculator(view)) return Sum.IsMatch(text) ? Verdict.Go : Verdict.No("В калькулятор печатаю только пример: цифры и знаки, например 12*34=");
-        if (focus == null || !Writable.Contains(focus.Kind)) return Verdict.No("Курсор не стоит в поле для текста. Сначала нажми в поле.");
+        if (Calculator(view)) return Sum.IsMatch(text) ? Verdict.Go : Verdict.Fix("В калькулятор печатаю только пример: цифры и знаки, например 12*34=");
+        if (focus == null || !Writable.Contains(focus.Kind)) return Verdict.Fix("Курсор не стоит в поле для текста. Сначала нажми в поле.");
         if (focus.Password || Secret.IsMatch(focus.Name)) return Verdict.No("Здесь спрашивают пароль или ключ. Введи его сам.");
         if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды пишешь только ты.");
         if (Is(view.Exe, "explorer")) return Verdict.No("В Проводнике и на рабочем столе не печатаю: там строка запускает программы.");
-        if (text == "" || text.Length > 3000 || text.Any(c => char.IsControl(c) && c != '\n')) return Verdict.No("Такое не печатаю: до 3000 обычных знаков.");
+        if (text == "" || text.Length > 3000 || text.Any(c => char.IsControl(c) && c != '\n')) return Verdict.Fix("Такое не печатаю: до 3000 обычных знаков.");
         if (Scheme.IsMatch(text)) return Verdict.No("Такой адрес не печатаю.");
         if (Saving.IsMatch(focus.Name))
         {
@@ -180,22 +200,22 @@ public static partial class Permit
         }
         if (!text.Contains("\n")) return Verdict.Go;
         // В одной строке Enter уводит дальше: остаток и второй Enter попали бы уже в другое поле.
-        if (!focus.Lines && text.IndexOf('\n') != text.Length - 1 && (Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name))) return Verdict.No("Здесь одна строка: Enter можно только один и в самом конце.");
+        if (!focus.Lines && text.IndexOf('\n') != text.Length - 1 && (Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name))) return Verdict.Fix("Здесь одна строка: Enter можно только один и в самом конце.");
         return Key(view, focus, "enter", false);
     }
 
     public static Verdict Key(View view, Thing? focus, string key, bool copied)
     {
-        if (!Grip.Keys.ContainsKey(key)) return Verdict.No("Такую клавишу не нажимаю. Можно: " + string.Join(", ", Grip.Keys.Keys) + ".");
+        if (!Grip.Keys.ContainsKey(key)) return Verdict.Fix("Такую клавишу не нажимаю. Можно: " + string.Join(", ", Grip.Keys.Keys) + ".");
         bool text = focus != null && Writable.Contains(focus.Kind);
-        if (key == "ctrl+v" && !copied) return Verdict.No("В буфере лежит то, что копировал человек. Вставляю только своё: сначала ctrl+c.");
+        if (key == "ctrl+v" && !copied) return Verdict.Fix("В буфере лежит то, что копировал человек. Вставляю только своё: сначала ctrl+c.");
         if (key == "delete" && !text) return Verdict.No("Вне текста удаляешь только ты.");
         if (key is "ctrl+z" or "ctrl+y" && Is(view.Exe, "explorer")) return Verdict.No("В Проводнике это отменило бы то, что делал с файлами человек.");
         if (key is not ("enter" or "space")) return Verdict.Go;
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
         if (key == "space" && text) return Verdict.Go;
         if (view.Exe.Equals(Settings, StringComparison.OrdinalIgnoreCase)) return Verdict.No($"В окне «{Text.Settings}» клавишами не нажимаю.");
-        if (Is(view.Exe, "explorer")) return Verdict.No("В Проводнике Enter открывает что угодно. Нажми двойным щелчком, я спрошу человека.");
+        if (Is(view.Exe, "explorer")) return Verdict.Fix("В Проводнике Enter открывает что угодно. Нажми двойным щелчком, я спрошу человека.");
         if (Messengers.Contains(Program(view.Exe))) return Verdict.No("Здесь Enter отправляет людям. Это только ты.");
         if (focus == null || focus.Name.Trim() == "") return Verdict.Ask($"Нажать {(key == "enter" ? "Enter" : "пробел")}? Программа не говорит, что от этого будет.");
         if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды запускаешь только ты.");

@@ -24,7 +24,7 @@ PORT = 17841
 ADDRESS = f"http://{HOST}:{PORT}/v1"
 UNIT = "tropo-gate.service"
 HOME = pantry.GATE_HOME
-LOCAL = ".config/tropo/gate.key"
+LOCAL = keys.LOCAL
 MAX_BODY = 1024 * 1024
 DAILY = 200_000
 ANSWER = 4000                                 # программа не назвала предел: код и длинный текст должны влезть
@@ -373,4 +373,5 @@ def serve():
                 daily=config.get("daily", DAILY)) as server:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.sendto(b"READY=1", os.environ["NOTIFY_SOCKET"].replace("@", "\0", 1))
-        server.serve_forever()
+        # Службу останавливает SIGTERM от systemd. Вызовов shutdown() из другого потока нет.
+        server.serve_forever(poll_interval=None)

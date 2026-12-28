@@ -9,7 +9,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <AssemblyName>Tropo</AssemblyName>
     <RootNamespace>Tropo.Terminal</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <AssemblyTitle>Тропо</AssemblyTitle>
     <Product>Тропо</Product>
     <Company>Тропоклад</Company>

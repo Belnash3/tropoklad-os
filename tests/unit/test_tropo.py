@@ -543,6 +543,7 @@ class Changes(Base):
         rows = [{"status": "pulling manifest"}] + [
             {"digest": d, "total": t, "completed": c} for d, t, c in
             (("a", 1000000000, 0), ("a", 1000000000, 650000000), ("a", 1000000000, 1000000000), ("b", 300000000, 300000000))]
+        rows.append({"status": "success"})
 
         class Answer(list):
             def __enter__(self):
@@ -672,6 +673,7 @@ class Changes(Base):
         self.go()
         self.fake.calls.clear()
         self.patch(snap, "revert", lambda *_: self.fake.calls.append("revert"))
+        self.patch(snap, "exists", lambda _: True)
         engine.undo(None)
         self.assertLess(self.fake.calls.index("systemctl stop x.service"), self.fake.calls.index("revert"))
         self.assertNotIn("systemctl restart x.service", self.fake.calls)
@@ -1181,7 +1183,8 @@ class Window(unittest.TestCase):
             if '"over"' in (said := self.window("read").stdout):
                 break
             time.sleep(0.05)
-        self.assertEqual([json.loads(x) for x in said.splitlines() if x[0] == "{"][:2], [{"end": "ок"}, {"fail": 1}])
+        self.assertEqual([json.loads(x) for x in said.splitlines() if x[:1] == "{"][:3],
+                         [{"running": True}, {"end": "ок"}, {"fail": 1}])
         self.assertEqual((self.run_dir / "got").read_text(), self.key)
         self.assertEqual((self.run_dir / "args").read_text(), "/usr/bin/tropo club\n")
         self.assertFalse((self.dir / "key").exists())
@@ -1882,7 +1885,8 @@ class SystemKeys(Base):
 
         with mock.patch.object(os, "fdopen", check):
             keys.migrate()
-        self.assertEqual(modes, [0o600, 0o600])
+        self.assertGreaterEqual(len(modes), 2)
+        self.assertEqual(set(modes), {0o600})          # ключ ни на миг не лежит открытым, даже во временном файле
         self.assertEqual(keys.HOME.stat().st_mode & 0o777, 0o700)
         for path in (codex.KEY, club.KEY):
             self.assertEqual(path.read_text(), path.name)

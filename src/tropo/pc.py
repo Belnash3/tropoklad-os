@@ -85,7 +85,7 @@ def about() -> dict[str, list[dict]]:
     local = [f"Подойдёт {best['name']}, думает на {'видеокарте' if 'vram' in best else 'процессоре, поэтому не быстро'}."]
     good = best.get("repair", True)
     local.append("Годится и для разговора, и для починки." if good else "Хватит только на разговор, чинить поручи Codex.")
-    offer = model.offer()
+    offer = model.offer(best)
     if offer:
         local.append(f"Скачать нужно {offer}. Сама не скачается, только по твоему слову.")
     elif model.waiting():

@@ -1,5 +1,5 @@
 // Следопыт на рабочем столе. Пока Тропо работает или ждёт ответа, стол выходит поверх окон, потом возвращается на место.
-// Сам ничего не опрашивает: о переменах сообщает служба tropo-pet, а в покое он стоит неподвижно.
+// О переменах сообщает служба tropo-pet, в покое он стоит неподвижно. Раз в десять минут подбирает пропущенные напоминания.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
@@ -25,6 +25,7 @@ PlasmoidItem {
     property string reply: ""                      // что он ответил
     property string question: ""                   // команда вопроса, пока он думает
     property bool asking: false                    // ждёт «Да» или «Нет»
+    property string notice: ""
     property bool ring: false                      // пришло напоминание: две минуты показываем поверх окон
     readonly property string helper: "/usr/lib/tropo/malysh --json "
     property string hearing: ""                    // с ним говорят голосом: что показать на мониторе
@@ -32,6 +33,11 @@ PlasmoidItem {
 
     function ask() {
         shell.connectSource(command);
+    }
+
+    function screenReady(node: int) {
+        if (node > 0)
+            live = { node: node, x: 40, y: 40, ms: 1, clicks: 0, said: "", near: false };
     }
 
     function go(change: var) {
@@ -82,7 +88,7 @@ PlasmoidItem {
         if (question)
             return;
         reply = "";
-        asking = ring = false;
+        asking = false;
         question = helper + what;
         shell.connectSource(question);
     }
@@ -97,10 +103,9 @@ PlasmoidItem {
         }
     }
 
-    // Напоминания: заодно заводит те, что пропали вместе с перезагрузкой. Свёрнутый молчит, тогда придёт обычное уведомление.
+    // Напоминания: заодно заводит те, что пропали вместе с перезагрузкой.
     function remind() {
-        if (!small)
-            shell.connectSource(helper + "news");
+        shell.connectSource(helper + "news");
     }
 
     function reminded(raw: string) {
@@ -110,13 +115,10 @@ PlasmoidItem {
         } catch (e) {}
         if (!text)
             return;
-        if (reply)
-            reply = "Напоминание: " + text + "\n\n" + reply;    // вопрос с «Да» и «Нет» не затираем
-        else {
-            asked = "Напоминание";
-            reply = text;
-        }
+        notice = text + (notice ? "\n" + notice : "");
+        Plasmoid.configuration.small = false;
         ring = true;
+        lower.restart();
     }
 
     function apply() {
@@ -137,6 +139,11 @@ PlasmoidItem {
         engine: "executable"
         onNewData: (source, data) => {
             disconnectSource(source);
+            if (source.startsWith("/usr/lib/tropo/window screen ")) {
+                if (source === hands.request && hands.registered && !root.live)
+                    root.screenReady(Number(data.stdout));
+                return;
+            }
             if (source === root.question) {
                 root.question = "";
                 root.answered(data.stdout);
@@ -187,11 +194,11 @@ PlasmoidItem {
         service: "org.tropoklad.Hands"
         path: "/org/tropoklad/Hands"
         iface: "org.tropoklad.Hands"
-        function dbusScreen(node: var) { root.live = { node: Number(node), x: 40, y: 40, ms: 1, clicks: 0, said: "", near: false }; }
+        function dbusScreen(node: var) { root.screenReady(Number(node)); }
         function dbusSay(said: string) { root.go({ said: said }); }
         function dbusMove(x: real, y: real, ms: int) { root.go({ x: x, y: y, ms: ms }); }
-        function dbusClick() { root.go({ clicks: root.live.clicks + 1, near: true }); }
-        function dbusOver() { root.live = null; }
+        function dbusClick() { if (root.live) root.go({ clicks: root.live.clicks + 1, near: true }); }
+        function dbusOver() { hands.request = ""; root.live = null; }
     }
     DBus.SignalWatcher {
         busType: DBus.BusType.Session
@@ -208,8 +215,19 @@ PlasmoidItem {
     }
     DBus.DBusServiceWatcher {                       // руки упали и не попрощались
         busType: DBus.BusType.Session
+        id: hands
+        property int generation: 0
+        property string request: ""
         watchedService: "org.tropoklad.Hands"
-        onRegisteredChanged: if (!registered) root.live = null
+        onRegisteredChanged: {
+            request = "";
+            if (!registered)
+                root.live = null;
+            else if (!root.live) {
+                request = "/usr/lib/tropo/window screen " + (++generation);
+                shell.connectSource(request); // Plasma могла пропустить сигнал Screen
+            }
+        }
     }
     Component.onCompleted: {
         DBus.SessionBus.asyncCall({
@@ -220,7 +238,8 @@ PlasmoidItem {
         });
         remind();
     }
-    Timer { interval: 120000; running: root.ring; onTriggered: root.ring = false }      // напоминание повисело сверху и вернулось на стол
+    Timer { interval: 600000; running: true; repeat: true; onTriggered: root.remind() }     // о сроке говорит systemd, это запас: будильник не завёлся или компьютер спал
+    Timer { id: lower; interval: 120000; onTriggered: root.ring = false }      // напоминание повисело сверху и вернулось на стол
     Timer { id: calm; interval: 15000; onTriggered: root.apply() }
     Timer { id: again; onTriggered: root.ask() }
     Timer { interval: 1800000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.ask() }     // срок ключа выходит без событий
@@ -240,15 +259,19 @@ PlasmoidItem {
             draft: root.draft
             onDrafted: text => root.draft = text
             onWrote: text => root.put(text)
-            asked: root.asked
-            reply: root.reply
-            asking: root.asking
+            asked: root.notice ? "Напоминание" : root.asked
+            reply: root.notice || root.reply
+            asking: !root.notice && root.asking
             onDecided: yes => root.send(yes ? "yes" : "no")
             canStop: root.question !== ""
             onHalted: shell.connectSource(root.helper + "stop")
             onClosed: {
-                root.reply = "";
-                root.ring = false;
+                if (root.notice) {
+                    root.notice = "";
+                    root.ring = false;
+                } else {
+                    root.reply = "";
+                }
             }
             onOpened: shell.connectSource("/usr/lib/tropo/window open")
             onFolded: Plasmoid.configuration.small = !Plasmoid.configuration.small
@@ -268,9 +291,11 @@ PlasmoidItem {
         Window {
             id: above
 
-            readonly property point at: { place.x; place.y; return visible || root.busy ? here.mapToItem(null, 0, 0) : Qt.point(0, 0); }
+            readonly property point at: place.parent && (visible || root.busy)
+                ? place.parent.mapToItem(null, place.x + here.x, place.y + here.y) : Qt.point(0, 0)
 
-            visible: root.busy && !root.small
+            screen: (place.Window.window as Window)?.screen ?? null
+            visible: root.busy && !root.small && !!place.Window.window
             width: here.width
             height: here.height
             color: "transparent"
@@ -281,11 +306,11 @@ PlasmoidItem {
             LayerShell.Window.margins { left: above.at.x; top: above.at.y }
             LayerShell.Window.exclusionZone: -1
             LayerShell.Window.activateOnShow: false
-            // Клавиатуру берём, только когда мышь на поле: сам по себе Тропо ввод у других окон не отнимает.
+            // Клавиатуру берём по запросу при работе с полем и ответом.
             LayerShell.Window.keyboardInteractivity: front.wantsKeys ? LayerShell.Window.KeyboardInteractivityOnDemand
                                                                     : LayerShell.Window.KeyboardInteractivityNone
 
-            Here { id: front; anchors.fill: parent }
+            Here { id: front; anchors.fill: parent; visible: above.visible }
         }
     }
 }

@@ -385,8 +385,7 @@ class Crew(unittest.TestCase):
         self.assertEqual(self.crew.mine()[0]["state"], "готово")
 
     def test_trail_names_the_worker(self):
-        from tropo import cli
-        self.assertEqual([cli.who(by) for by in ("crew/41/fixer/ef528dff", "crew/12/installer/80d3e46a/yes", "человек")],
+        self.assertEqual([self.post.who(by) for by in ("crew/41/fixer/ef528dff", "crew/12/installer/80d3e46a/yes", "человек")],
                          ["чинильщик", "установщик", "человек"])
     def test_crash_does_not_stop_the_crew(self):
         """Сбой в одном поручении: второе сделано, первое сказало о сбое и потом доделано само."""

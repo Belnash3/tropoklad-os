@@ -23,8 +23,11 @@ class Gate(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.calls.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
         code, said = self.server.next
+        if self.server.muse and "reasoning_effort" not in self.server.calls[-1]:
+            said = ""
         data = (
-            {"choices": [{"message": {"role": "assistant", "content": said}}]}
+            {"choices": [{"message": {"role": "assistant", "content": said}, "finish_reason": "stop" if said else "length"}],
+             "usage": {"total_tokens": 7}}
             if code == 200
             else {"error": {"message": said, "code": code}}
         )
@@ -40,7 +43,7 @@ class Memory(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=str(self.home)))
         self.gate = ThreadingHTTPServer(("127.0.0.1", 0), Gate)
-        self.gate.calls, self.gate.next = [], (200, "ответ")
+        self.gate.calls, self.gate.next, self.gate.muse = [], (200, "ответ"), False
         threading.Thread(target=self.gate.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.gate.server_close)
         self.addCleanup(self.gate.shutdown)
@@ -65,6 +68,16 @@ class Memory(unittest.TestCase):
         self.assertEqual(len(self.gate.calls), 2)
         self.assertEqual((self.home / "tropo/memory.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.home / "tropo").stat().st_mode & 0o777, 0o700)
+
+    def test_lost_in_thought(self):
+        """Всё место ушло на размышления: один раз просим ответить сразу. Не помогло: второй раз не просим."""
+        self.gate.muse = True
+        got = talk.ask([{"role": "user", "content": "привет"}])
+        self.assertEqual((got["content"], got["spent"], got["cut"]), ("ответ", 14, False))
+        self.assertEqual([c.get("reasoning_effort") for c in self.gate.calls], [None, "none"])
+        self.gate.next = 200, ""
+        self.assertTrue(talk.ask([{"role": "user", "content": "привет"}])["cut"])
+        self.assertEqual(len(self.gate.calls), 4)
 
     def test_beginning_never_changes(self):
         """Начало запроса сервис берёт из кэша, это раз в тридцать дешевле. Меняется только хвост."""

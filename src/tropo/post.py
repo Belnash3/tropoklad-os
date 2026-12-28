@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 
-from . import engine, pantry
+from . import pantry
 from .base import STATE, TropoError, load_config
 
 ROLES = {"foreman": "Бригадир", "fixer": "Чинильщик", "installer": "Установщик"}
@@ -184,6 +184,23 @@ def _summary():
 
 def night_status(enabled: bool) -> str:
     return "ждёт ночи" if enabled else "ждёт ночи · ночная очередь выключена"
+
+
+def _shelf(owner: int):
+    return STATE / f"crew-{owner}.json"
+
+
+def mine() -> list[dict]:
+    """Свои поручения без прав root. Чужой файл не откроется, своего может ещё не быть."""
+    try:
+        rows = json.loads(_shelf(os.getuid()).read_text())
+        enabled = load_config()["agent"].get("night_enabled", True)
+        for row in rows:
+            if row["state"].startswith("ждёт ночи"):
+                row["state"] = night_status(enabled)
+        return rows
+    except (OSError, ValueError):
+        return []
 
 
 def status() -> str:
@@ -362,6 +379,8 @@ class Deferred(Exception):
 def process_one(role: str, handle: Callable[[Letter], Result | None], *, number: int | None = None,
                 reply: bool = True) -> bool:
     """Одна попытка. None от обработчика завершает переписку без нового ответа."""
+    from . import engine
+
     with ExitStack() as locks:
         taken = _take(role, locks, number)
         if taken is None:

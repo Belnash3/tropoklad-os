@@ -19,16 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import codex, fetch, games, pacnew, programs, selfupdate, snap, upgrade
-from .base import LIB, Done, TropoError, sh, write_atomic
+from .base import LIB, Done, Refused, TropoError, sh, write_atomic
 from .health import failed_units
 
 Args = dict[str, str]
 LIMIT = 4000
 BASES = Path("/var/lib/pacman")
-
-
-class Refused(Exception):
-    """Действие запрещено или заполнено неправильно. Текст видит и нейросеть, и человек."""
 
 
 @dataclass
@@ -262,7 +258,25 @@ def _unit_log(a: Args) -> Result:
 
 
 def _read(a: Args) -> Result:
-    return Result(True, _cut(Path(a["path"]).read_text(errors="replace")))
+    # Как _cut, даже если пробелы в конце длиннее целого блока.
+    head = tail = pending = ""
+    with Path(a["path"]).open(errors="replace") as stream:
+        while chunk := stream.read(65536):
+            if not head:
+                chunk = chunk.lstrip()
+            if not chunk:
+                continue
+            body = chunk.rstrip()
+            if body:
+                part = pending + body
+                head = (head + part)[:LIMIT + 1]
+                tail = (tail + part)[-LIMIT // 2:]
+                pending = ""
+            pending += chunk[len(body):]
+            # Если дальше есть текст, пробелы попадут в оба края. Сохраняем и их порядок.
+            if len(pending) > LIMIT:
+                pending = pending[:LIMIT // 2 + 1] + pending[-LIMIT // 2:]
+    return Result(True, head if len(head) <= LIMIT else head[:LIMIT // 2] + "\n…\n" + tail)
 
 
 def _disk(_: Args) -> Result:
@@ -494,9 +508,7 @@ def download(steps) -> None:
         advice = "Проверь интернет и повтори" if isinstance(error, fetch.Offline) else "Обнови систему и повтори"
         raise TropoError(f"{error} Ничего не менял. {advice}.") from error
     except (fetch.Failed, OSError) as error:
-        if updating:
-            raise TropoError(f"{upgrade.explain(str(error))}\nНичего не менял.") from error
-        # Не разобрались заранее: pacman скажет причину сам.
+        raise TropoError(f"{upgrade.explain(str(error))}\nНичего не менял.") from error
     finally:
         if shown:
             say(end)        # строка хода в терминале не закончена: следующая встала бы прямо за ней

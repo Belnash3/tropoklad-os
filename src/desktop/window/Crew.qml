@@ -23,6 +23,7 @@ ColumnLayout {
 
     function open() {
         toggle.checked = true;
+        request.forceActiveFocus();
     }
 
     function receive(items: var) {
@@ -46,7 +47,7 @@ ColumnLayout {
         }
         QQC.Label {
             id: summary
-            readonly property int waiting: crew.rows.filter(row => row.state === "ждёт тебя" || row.state === "ждёт ключ").length
+            readonly property int waiting: crew.rows.filter(row => row.state === "ждёт тебя" || row.state?.startsWith("ждёт ключ")).length
             readonly property int working: crew.rows.filter(row => row.state === "работает" || row.state === "в очереди").length
             Layout.fillWidth: true
             text: crew.expanded ? "" : waiting ? "Ждут тебя: " + waiting : working ? "В работе: " + working : ""
@@ -99,6 +100,8 @@ ColumnLayout {
             Accessible.name: placeholderText
             wrapMode: TextEdit.Wrap
             clip: true
+            KeyNavigation.priority: KeyNavigation.BeforeItem
+            KeyNavigation.tab: order.enabled ? order : null
             enabled: !crew.busy
             Keys.onPressed: event => {      // Enter отправляет, как в нижнем поле. Новая строка: Shift+Enter
                 if (![Qt.Key_Return, Qt.Key_Enter].includes(event.key) || event.modifiers & Qt.ShiftModifier)

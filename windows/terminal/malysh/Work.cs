@@ -73,6 +73,7 @@ public sealed class Work
 - Делай только то, о чём просили. Лишнего не открывай и не меняй. Для сохранения файла имя бери из просьбы, а нет его: human.
 - Просьба выполнена, и это видно на экране: done. В answer напиши итог одной фразой, с результатом: «Посчитал, вышло 408» или «Записал имя и сохранил». В seen дай надпись из последнего списка слово в слово, она должна это доказывать.
 - Нажал что-то последнее: сначала дождись нового вида. done вместе с другими действиями не вызывай.
+- Ответили «это делает только человек»: это запрет, а не поломка. Обход не ищи, сразу human.
 - Не выходит после двух-трёх разных попыток: human, честно скажи почему.";
 
     public static object Tool(string name, string about, params (string Name, string Type, string About, bool Must)[] args) => new Dictionary<string, object>
@@ -348,19 +349,20 @@ public sealed class Work
         return Done;
     }
 
-    /// <summary>Нельзя: говорим нейросети искать другой путь, но не бесконечно. Спросить: решает человек. Можно: null.</summary>
+    /// <summary>Нельзя: говорим нейросети позвать человека, а на третий раз останавливаемся. Спросить: решает человек. Можно: null.</summary>
     string? Refused(Verdict verdict, Rectangle? box, string question)
     {
         if (verdict.Ruling == Ruling.Go) return null;
-        if (verdict.Ruling == Ruling.Ask) return _room.Agree(verdict.Why == "" ? question : verdict.Why, box) ? null : "человек не разрешил. Ищи другой путь или human";
+        if (verdict.Ruling == Ruling.Ask) return _room.Agree(verdict.Why == "" ? question : verdict.Why, box) ? null : "человек не разрешил. Не добивайся того же другим способом: делай остальное или human";
         if (++_bans >= Forbidden) throw new StopException("Остановился. " + verdict.Why);
-        return verdict.Why + " Ищи путь без этого, а если его нет: human.";
+        // «Ищи другой путь» нейросеть понимала буквально: запретили печатать, пошла открывать командную строку.
+        return verdict.Why + (verdict.Slip ? " Исправь и повтори, а не выходит: human." : " Это делает только человек. Не ищи обход через другую программу, команды или клавиши: вызови human и скажи, что ему сделать.");
     }
 
     /// <summary>Что именно сделал: номера в следующем виде уже другие, и модели попроще забывают, что нажали.</summary>
     static string Name(Call call, View view) => call.Number("number") is { } n && n > 0 && n <= view.Things.Count ? Memory.Hide(Cut(view.Things[n - 1].Name, 60)) : "";
 
-    static string Opened(Result result) => result.Ok ? Done : result.Said;
+    string Opened(Result result) => result.Ok ? Done : result.Human ? Refused(Verdict.No(result.Said), null, "")! : result.Said;
 
     // ---------- вид словами
 

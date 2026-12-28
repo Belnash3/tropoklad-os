@@ -7,6 +7,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: choice
     required property Talk conversation
+    property color labelColor: hint.palette.text
     readonly property var request: conversation.selection
     readonly property var names: request?.models ?? []
     readonly property bool manual: names.length === 0
@@ -15,10 +16,15 @@ ColumnLayout {
     onVisibleChanged: {
         if (!visible)
             field.clear();
-        else if (manual)
-            field.forceActiveFocus();
+        else
+            Qt.callLater(() => {
+                if (choice.visible)
+                    (choice.manual ? field : models).forceActiveFocus();
+            });
     }
     QQC.Label {
+        id: hint
+        color: choice.labelColor
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: choice.manual ? "Сервис не дал список. Введи имя модели из поля model в примере запроса."
@@ -32,6 +38,7 @@ ColumnLayout {
             Layout.minimumWidth: 0
             maximumLength: 120
             placeholderText: "Имя модели"
+            Accessible.name: placeholderText
             onAccepted: if (save.enabled) save.clicked()
         }
         QQC.ComboBox {

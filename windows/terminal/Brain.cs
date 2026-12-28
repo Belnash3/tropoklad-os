@@ -71,9 +71,12 @@ public sealed class Brain
     string _model = "", _key = "";
     Uri? _address;
 
-    public Brain(string file, Func<byte[], byte[], byte[]>? protect = null, Func<byte[], byte[], byte[]>? unprotect = null)
+    readonly Func<Dictionary<string, object>, string> _send;
+
+    public Brain(string file, Func<byte[], byte[], byte[]>? protect = null, Func<byte[], byte[], byte[]>? unprotect = null, Func<Dictionary<string, object>, string>? send = null)
     {
         _file = file;
+        _send = send ?? Send;
         _protect = protect ?? ((data, salt) => ProtectedData.Protect(data, salt, DataProtectionScope.CurrentUser));
         _unprotect = unprotect ?? ((data, salt) => ProtectedData.Unprotect(data, salt, DataProtectionScope.CurrentUser));
         Load();
@@ -97,6 +100,8 @@ public sealed class Brain
     }
 
     public bool Ready => _address != null;
+    /// <summary>Ключ забыли в другом окне Тропо, а здесь он ещё в памяти.</summary>
+    public bool Forgotten => !File.Exists(_file);
     public string Host => _address?.Host ?? "";
     /// <summary>Нейросеть на этом же компьютере: наружу ничего не уходит.</summary>
     public bool Local => _address?.IsLoopback == true;
@@ -111,6 +116,8 @@ public sealed class Brain
         if (model.Trim() == "") throw new TropoException("Нужно имя модели, как его пишет сервис.");
         foreach (char c in key.Trim())
             if (c is < '!' or > '~') throw new TropoException("В ключе лишние знаки. Скопируй его ещё раз целиком.");
+        string who = uri + " " + model.Trim();
+        if (who != _who) (_who, _other) = (who, false);   // тот же адрес перечитываем часто, а выученное помним
         (_address, _model, _key) = (uri, model.Trim(), key.Trim());
     }
 
@@ -132,7 +139,7 @@ public sealed class Brain
 
     public Wish Choose(string phrase) => Pick(Malysh.Memory.Hide(phrase));   // похожее на пароль нейросети ни к чему
 
-    Wish Pick(string phrase) => Parse(Send(new()
+    Wish Pick(string phrase) => Parse(_send(new()
     {
         ["model"] = _model,
         ["messages"] = new object[]
@@ -149,20 +156,28 @@ public sealed class Brain
     {
         var body = new Dictionary<string, object> { ["model"] = _model, ["messages"] = messages.ToArray() };
         if (tools is { Length: > 0 }) body["tools"] = tools;
-        if (!Local || _plain) return Answer(Send(body));
-        // Местная модель иначе думает вслух по минуте на каждый шаг.
-        body["reasoning_effort"] = "none";
-        try { return Answer(Send(body)); }
-        catch (UnfitException)
+        // Местная модель иначе думает вслух по минуте на каждый шаг. Чужой сервис сначала спрашиваем обычно.
+        bool quiet = Local != _other;
+        try { return Answer(_send(Quiet(body, quiet))); }
+        // Одни модели OpenAI берут инструменты только с этим словом (gpt-6-luna, gpt-6-sol), другие его не принимают вовсе (gpt-6.2-astra). Пробуем наоборот.
+        catch (UnfitException) when (Local || body.ContainsKey("tools"))
         {
-            body.Remove("reasoning_effort");
-            Reply reply = Answer(Send(body));
-            _plain = true;   // дело было в этом слове: больше его не шлём
+            Reply reply = Answer(_send(Quiet(body, !quiet)));
+            _other = !_other;   // дело было в этом слове: дальше сразу так
             return reply;
         }
     }
 
-    bool _plain;
+    static Dictionary<string, object> Quiet(Dictionary<string, object> body, bool quiet)
+    {
+        if (quiet) body["reasoning_effort"] = "none";
+        else body.Remove("reasoning_effort");
+        return body;
+    }
+
+    /// <summary>С этой моделью надо не так, как обычно.</summary>
+    bool _other;
+    string _who = "";
     volatile HttpWebRequest? _going;
 
     /// <summary>Человек нажал «Стоп»: ответа больше не ждём.</summary>

@@ -66,17 +66,23 @@ def following(num: int) -> int:
 
 
 def settings_changed(before: int, after: int) -> set[str]:
-    """Какие файлы в /etc изменились между снимками. Снимков уже нет: пусто."""
+    """Какие файлы в /etc изменились между снимками."""
     r = sh("snapper", "-c", "root", "status", f"{before}..{after}", timeout=600, errors=False)
-    paths = (line.partition(" ")[2].strip() for line in r.out.splitlines() if r.ok)
+    if not r.ok:
+        raise TropoError(f"Не удалось сравнить снимки {before} и {after}. Отмену остановил, чтобы сохранить поздние правки.")
+    paths = (line.partition(" ")[2].strip() for line in r.out.splitlines())
     return {p for p in paths if p.startswith(SETTINGS)} - REBUILT
+
+
+def require_pair(before: int, after: int) -> None:
+    for num in (before, after or before):
+        if not exists(num):
+            raise TropoError(f"Снимок {num} уже удалён по сроку. Поможет полный откат: tropo rollback")
 
 
 def revert(before: int, after: int) -> None:
     """Вернуть файлы, изменённые между снимками. Действует сразу, без перезагрузки. after=0: всё, что изменилось до сих пор."""
-    for num in (before, after or before):
-        if not exists(num):
-            raise TropoError(f"Снимок {num} уже удалён по сроку. Поможет полный откат: tropo rollback")
+    require_pair(before, after)
     r = sh("snapper", "-c", "root", "undochange", f"{before}..{after}", timeout=600)
     if not r.ok:
         raise TropoError(f"snapper не смог вернуть файлы: {r.out.strip()[-400:]}")

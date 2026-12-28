@@ -13,15 +13,18 @@ namespace Tropo.Terminal.Malysh;
 /// <summary>Программа из списка «Все приложения».</summary>
 public sealed class App
 {
-    public App(string name, string id)
+    public App(string name, string id, string target = "")
     {
         Name = name;
         Id = id;
+        Target = target;
     }
 
     public string Name { get; }
     /// <summary>Имя для Windows: по нему она открывает и обычные программы, и те, что из Магазина.</summary>
     public string Id { get; }
+    /// <summary>Файл, который запускает ярлык. У программ из Магазина пусто.</summary>
+    public string Target { get; }
 }
 
 /// <summary>Программы, которые Windows сама показывает в «Пуске».</summary>
@@ -104,7 +107,8 @@ public sealed class Apps
                 object? items = folder == null ? null : Ask(folder, "Items", call);
                 int count = items == null ? 0 : Convert.ToInt32(Ask(items, "Count", get));
                 for (int i = 0; i < count; i++)
-                    if (Ask(items!, "Item", call, i) is { } item && Ask(item, "Name", get) is string name && Ask(item, "Path", get) is string id) found.Add(new App(name, id));
+                    if (Ask(items!, "Item", call, i) is { } item && Ask(item, "Name", get) is string name && Ask(item, "Path", get) is string id)
+                        found.Add(new App(name, id, Ask(item, "ExtendedProperty", call, "System.Link.TargetParsingPath") as string ?? ""));
             }
             catch (Exception e) when (e is COMException or TargetInvocationException or InvalidCastException or MissingMemberException or ArgumentNullException) { }
         });

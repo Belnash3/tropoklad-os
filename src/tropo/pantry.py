@@ -399,9 +399,11 @@ def summary() -> dict:
     return {"last": last, "services": public}
 
 
-def live() -> str:
+def live(stock: dict | None = None) -> str:
     """Имя ключа, на котором агент может работать прямо сейчас. С ним местную нейросеть ждать незачем."""
-    return next((str(r["name"]) for r in summary()["services"] if r["state"] == LIVE), "")
+    if stock is None:
+        stock = summary()
+    return next((str(r["name"]) for r in stock["services"] if r["state"] == LIVE), "")
 
 
 def needs_replacement(rows: list[dict]) -> bool:

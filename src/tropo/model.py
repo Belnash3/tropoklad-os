@@ -13,12 +13,11 @@ import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from typing import Any
 
 from . import pantry
-from .actions import ALL
 from .base import SHARE, STATE, TropoError, load_config, sh, write_atomic
 
 CHOSEN = STATE / "model"
@@ -49,12 +48,14 @@ def pick(ram: float, vram: float) -> dict[str, Any]:
     return fit[0] if fit else table[-1]
 
 
-def only_talks() -> bool:
+def only_talks(mine: str | None = None) -> bool:
     """Местной нейросети хватает лишь на разговор: repair = false в models.toml. Менять систему ей не даём."""
-    if load_config()["model"]["provider"] != "ollama":
+    conf = load_config()["model"]
+    if conf["provider"] != "ollama":
         return False
     table = tomllib.loads((SHARE / "models.toml").read_text())["model"]
-    mine = name()
+    if mine is None or conf["name"] != "auto" or CHOSEN.exists():
+        mine = selection(conf)[0]
     return any(m["name"] == mine and not m.get("repair", True) for m in table)
 
 
@@ -74,12 +75,20 @@ def progress() -> str:
 
 
 def name() -> str:
-    conf = load_config()["model"]
+    return selection(load_config()["model"])[0]
+
+
+def selection(conf: dict) -> tuple[str, dict | None]:
+    """Имя и, если подбирали по железу, та же строка каталога для размера загрузки."""
     if conf["name"] != "auto":
-        return str(conf["name"])
+        return str(conf["name"]), None
     if CHOSEN.exists():
-        return CHOSEN.read_text().strip()
-    return str(pick(*memory_gb())["name"])
+        return CHOSEN.read_text().strip(), None
+    best = pick(*memory_gb())
+    # Пока ждали nvidia-smi, загрузка могла закончиться.
+    if CHOSEN.exists():
+        return CHOSEN.read_text().strip(), best
+    return str(best["name"]), best
 
 
 def waiting() -> bool:
@@ -93,9 +102,9 @@ def loading() -> bool:
     return waiting() and AGREED.exists()
 
 
-def offer() -> str:
+def offer(best: dict | None = None) -> str:
     """Сколько придётся скачать, словами. Пусто: спрашивать не о чем. Сами не качаем: у человека может быть мобильный интернет."""
-    return size(pick(*memory_gb())) if waiting() and not AGREED.exists() else ""
+    return size(best or pick(*memory_gb())) if waiting() and not AGREED.exists() else ""
 
 
 def size(row: dict[str, Any]) -> str:
@@ -108,7 +117,11 @@ def _post(url: str, body: dict, headers: dict[str, str], timeout: int) -> Any:
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         with e:
-            text = e.read().decode(errors="replace")[:400]
+            data = e.read(4 * 400)  # до четырёх байт на букву UTF-8
+            # read(n) в отличие от read() молча возвращает оборванный ответ.
+            if len(data) < 4 * 400 and (missing := getattr(e.fp, "length", None)):
+                raise IncompleteRead(data, missing) from e
+            text = data.decode(errors="replace")[:400]
         if e.code == 404 and "model" in text:
             raise TropoError(f"Модель {body.get('model')} ещё не скачана. Скачать: sudo tropo model auto") from e
         raise TropoError(f"Нейросеть ответила ошибкой {e.code}: {text}") from e
@@ -131,6 +144,8 @@ def pull(model: str, tell: Callable[[str], None]) -> None:
             msg = json.loads(raw)
             if "error" in msg:
                 raise TropoError(f"Модель {model} не скачалась: {msg['error']}")
+            if msg.get("status") == "success":
+                break
             total = msg.get("total") or 0
             if total and msg.get("digest"):
                 parts[msg["digest"]] = (msg.get("completed") or 0, total)
@@ -144,6 +159,8 @@ def pull(model: str, tell: Callable[[str], None]) -> None:
                 if pct // 10 != last:
                     last = pct // 10
                     tell(f"{model}: {pct}% из {total / 1e9:.1f} ГБ")
+        else:
+            raise TropoError(f"Загрузка модели {model} прервалась. Повтори загрузку.")
     write_atomic(CHOSEN, model + "\n")
     LOADING.unlink(missing_ok=True)
 
@@ -163,6 +180,8 @@ def _json(text: str) -> dict | None:
 
 
 def _answer(text: str, schema: dict) -> dict | None:
+    from .actions import ALL
+
     got = _json(text)
     if got is None:
         return None

@@ -322,7 +322,7 @@ def scan(root, node, tick=lambda: None):
                 except OSError:
                     sections["Документы"].bad.append(base / name)
         for folder, prefix, names in locations:
-            known = {"AppData", *(row[0].name for row in locations[1:])}
+            known = {"AppData", *(row[0].name for row in locations[1:])} if folder == base else set()
             for name in names:
                 title = SECTIONS.get(name, "Картинки" if name == "Изображения" else name)
                 if title in SECTIONS.values():
@@ -344,7 +344,8 @@ def firefox(data, tick):
         raise ValueError
     # Копия в памяти. Отключаем WAL в её заголовке, исходную БД SQLite не открывает.
     with closing(sqlite3.connect(":memory:")) as db:
-        db.deserialize(data[:18] + b"\x01\x01" + data[20:])
+        header = b"\x01\x01"
+        db.deserialize(data if data[18:20] == header else b"".join((data[:18], header, memoryview(data)[20:])))
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA query_only=ON")
         db.set_progress_handler(lambda: tick() or 0, 10000)

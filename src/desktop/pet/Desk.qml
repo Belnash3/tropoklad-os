@@ -19,6 +19,8 @@ Rectangle {
     property bool asking: false                    // под ответом кнопки «Да» и «Нет»
     property bool canStop: false                   // малыш работает мышью по просьбе: под картинкой кнопка «Стоп»
     readonly property bool wantsKeys: sheet.hovered || sheet.writing
+        || response.visible && (hovered || response.activeFocus)
+        || stopButton.visible && (hovered || stopButton.activeFocus)
 
     signal drafted(text: string)
     signal wrote(text: string)
@@ -95,14 +97,19 @@ Rectangle {
                 font.pixelSize: Math.max(12, 5 * desk.px)
             }
             Rectangle {
+                id: stopButton
                 visible: desk.live !== null && desk.canStop
                 z: 1
                 anchors { right: parent.right; bottom: parent.bottom; margins: 2 * desk.px }
                 width: halt.implicitWidth + 6 * desk.px
                 height: halt.implicitHeight + 1.6 * desk.px
                 color: haltArea.containsMouse ? "#c0392b" : "#e6103024"
-                border { width: 1; color: "#ffd479" }
+                border { width: activeFocus ? 2 : 1; color: activeFocus ? "#ffffff" : "#ffd479" }
                 Accessible.role: Accessible.Button
+                activeFocusOnTab: true
+                Keys.onSpacePressed: desk.halted()
+                Keys.onReturnPressed: desk.halted()
+                Keys.onEnterPressed: desk.halted()
                 Accessible.name: halt.text
                 Accessible.onPressAction: desk.halted()
 
@@ -123,6 +130,7 @@ Rectangle {
                 }
             }
             Answer {
+                id: response
                 anchors { fill: parent; margins: 3 * desk.px }
                 visible: desk.live === null && desk.reply !== ""
                 px: desk.px

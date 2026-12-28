@@ -60,6 +60,11 @@ PlasmoidItem {
                     height: strip.cell
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: root.go(index)
+                    Keys.onReturnPressed: root.go(index)
+                    Keys.onEnterPressed: root.go(index)
+                    Accessible.selected: here
                     Accessible.role: Accessible.Button
                     Accessible.name: "Рабочий стол " + (index + 1)
                     Accessible.onPressAction: root.go(index)
@@ -74,7 +79,8 @@ PlasmoidItem {
                         scale: key.pressed ? 0.91 : key.containsMouse ? 1.1 : 1
                         Behavior on scale { NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
                         color: key.here ? "#69edac" : key.containsMouse ? "#245841" : "#112e24"
-                        border.color: key.here ? "#adffda" : key.containsMouse ? "#69edac" : "#35604d"
+                        border.width: key.activeFocus ? 3 : 1
+                        border.color: key.activeFocus ? "#ffffff" : key.here ? "#adffda" : key.containsMouse ? "#69edac" : "#35604d"
                         Behavior on color { ColorAnimation { duration: 120 } }
 
                         Text {

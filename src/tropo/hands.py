@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import shlex
 import socket
 import struct
 import subprocess
@@ -16,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .base import TropoError, sh
+from .malysh import launch
 
 SCREEN = "tropo-screen"                        # и служба, и сокет Wayland
 TRIAL = "tropo-trial"                          # всё, что запустила открытая программа
@@ -38,6 +38,10 @@ HUMAN = re.compile(
 
 class Stop(TropoError):
     """Дальше только человек."""
+
+
+class Miss(Stop):
+    """Промах с полем, координатами или текстом. Можно исправить."""
 
 
 class Skip(TropoError):
@@ -65,17 +69,17 @@ def permit(spot: Spot, around: list[Spot], text: str | None = None) -> None:
     if any(s.role == "password text" or (s.role in WRITABLE and SECRET.search(s.name)) for s in (spot, *around)):
         raise Stop("Здесь спрашивают пароль или ключ. Введи его сам.")
     if not spot.name.strip():
-        raise Stop("У кнопки нет названия, вслепую не нажимаю.")
+        raise Miss("У кнопки нет названия, вслепую не нажимаю.")
     if HUMAN.search(spot.name) or SECRET.search(spot.name):
         raise Stop(f"«{spot.name}» нажимает только человек.")
     x, y, w, h = spot.box
     if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > SIZE[0] or y + h > SIZE[1]:
-        raise Stop(f"«{spot.name}» не видно на экране.")
+        raise Miss(f"«{spot.name}» не видно на экране.")
     if text is not None:
         if spot.role not in WRITABLE:
-            raise Stop(f"«{spot.name}» не поле для текста.")
+            raise Miss(f"«{spot.name}» не поле для текста.")
         if not text.isprintable() or len(text) > 200:
-            raise Stop("Такой текст не печатаю.")
+            raise Miss("Такой текст не печатаю.")
 
 
 class Mouse:
@@ -254,18 +258,13 @@ def find(program: str) -> tuple[str, list[str]]:
     if owned.ok:
         files += [Path(x) for x in owned.out.splitlines() if x.startswith(f"{SHELF}/") and x.endswith(".desktop")]
     for file in files:
-        try:
-            text = file.read_text().partition("\n[Desktop Action")[0]
-        except OSError:
+        rows = launch.entry(file)
+        if any(rows.get(k, "").lower() == "true" for k in ("NoDisplay", "Hidden")):
             continue
-        rows = dict(re.findall(r"^([\w\[\]-]+)\s*=\s*(.*)$", text, re.M))
-        if any(rows.get(k, "").lower() == "true" for k in ("NoDisplay", "Hidden", "Terminal")):
-            continue
-        try:
-            command = [x.replace("%%", "%") for x in shlex.split(rows.get("Exec", "")) if not re.fullmatch("%[a-zA-Z]", x)]
-        except ValueError:
-            continue
+        command = launch.command(rows)
         if command:
+            if launch.blocked(rows, command):
+                raise Skip(launch.ONLY_HUMAN)
             name, kind = rows.get("Name[ru]") or rows.get("Name") or program, rows.get("GenericName[ru]", "")
             # «Калькулятор KCalc»: по одному английскому имени не понять, что это.
             return f"{kind} {name}" if kind and not re.search("[а-яё]", name, re.I) else name, command

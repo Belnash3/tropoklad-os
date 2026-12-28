@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +19,23 @@ STATE = Path(os.environ.get("TROPO_STATE", "/var/lib/tropo"))
 CLUB = Path(os.environ.get("TROPO_CLUB", "/var/lib/tropo-club"))
 FINDS = Path(os.environ.get("TROPO_FINDS", "/var/lib/tropo-finds"))
 LIB = Path(os.environ.get("TROPO_LIB", "/usr/lib/tropo"))
+
+
+def lazy(name: str):
+    """Модуль tropo, который прочтётся при первом обращении к нему."""
+    full = f"{__package__}.{name}"
+    if full in sys.modules:
+        return sys.modules[full]
+    spec = importlib.util.find_spec(full)
+    spec.loader = importlib.util.LazyLoader(spec.loader)
+    module = sys.modules[full] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    setattr(sys.modules[__package__], name, module)
+    return module
+
+
+class Refused(Exception):
+    """Действие запрещено или заполнено неправильно. Текст видит и нейросеть, и человек."""
 
 
 class TropoError(Exception):
@@ -43,7 +63,7 @@ def sh(*cmd: str, timeout: int = 60, env: dict[str, str] | None = None, errors: 
     try:
         p = subprocess.run(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if errors else subprocess.DEVNULL,
-            timeout=timeout, env=full, text=True, errors="replace", check=False,
+            timeout=timeout, env=full, encoding="utf-8", errors="replace", check=False,
         )
     except FileNotFoundError:
         return Done(127, f"{cmd[0]}: нет такой программы")
@@ -141,13 +161,15 @@ def set_option(part: str, key: str, value: str | bool) -> None:
 def write_atomic(path: Path, text: str | bytes, mode: int = 0o644) -> None:
     """Записать файл целиком или никак. Владелец и права старого файла остаются."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tropo")
     old = path.stat() if path.exists() else None
-    if isinstance(text, bytes):
-        tmp.write_bytes(text)
-    else:
-        tmp.write_text(text)
-    os.chmod(tmp, old.st_mode & 0o7777 if old else mode)
-    if old:
-        os.chown(tmp, old.st_uid, old.st_gid)
-    os.replace(tmp, path)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".tropo-")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(text if isinstance(text, bytes) else text.encode())
+        os.chmod(tmp, old.st_mode & 0o7777 if old else mode)
+        if old:
+            os.chown(tmp, old.st_uid, old.st_gid)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)

@@ -1,13 +1,14 @@
 """Руки малыша на рабочем столе.
 
-Простое делаем сразу: программа, сайт, папка, громкость, музыка, таймер, стол. Установку, удаление и перезапуск службы сначала
+Простое делаем сразу: программа, сайт, папка, громкость, музыка, таймер, стол. Установку и перезапуск службы сначала
 спрашиваем, а выполняет их движок Тропо: со снимком, проверкой и отменой. Других рук нет: ни консоли, ни файлов человека.
 
-Слова «сделал» говорит этот код, и только когда проверил. Нейросеть получает короткое «готово» или «не вышло»: ни имён файлов,
+Слова «сделал» говорит этот код, и только когда проверил. Нейросеть получает короткий итог или запрет: ни имён файлов,
 ни журналов, ни названий служб к ней не уходит.
 """
-import configparser
+import fcntl
 import json
+import math
 import os
 import re
 import secrets
@@ -15,12 +16,13 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import STRANGER, memory, owner
+from . import STRANGER, launch, memory, owner
 
 ME = "/usr/lib/tropo/malysh"
 HAND = "/usr/lib/tropo/hand"
@@ -37,6 +39,7 @@ class Result:
     ask: bool = False                          # ждём «Да» или «Нет»
     keep: str = ""                             # что оставить в памяти вместо say, если в say есть лишнее для нейросети
     calls: list = field(default_factory=list)
+    blocked: bool = False
 
 
 def sh(*command: str, timeout: float = 10, stdin: str | None = None) -> tuple[int, str]:
@@ -62,12 +65,18 @@ def _load(name: str, default):
         return default
 
 
-def _store(name: str, data) -> None:
+def _prepare(name: str, data) -> Path:
     memory.home().mkdir(mode=0o700, parents=True, exist_ok=True)
     new = memory.home() / f"{name}.new"
     with open(new, "w", opener=lambda p, f: os.open(p, f, 0o600)) as stream:
         json.dump(data, stream, ensure_ascii=False)
-    new.replace(memory.home() / name)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return new
+
+
+def _store(name: str, data) -> None:
+    _prepare(name, data).replace(memory.home() / name)
 
 
 # ---------- программы, сайты, папки
@@ -93,6 +102,7 @@ class App:
     words: str                                 # всё, по чему его ищут
     names: set[str]
     kinds: set[str] = field(default_factory=set)      # Categories из ярлыка
+    blocked: bool = False
 
 
 def apps() -> dict[str, App]:
@@ -105,13 +115,7 @@ def apps() -> dict[str, App]:
             name = str(path.relative_to(folder)).removesuffix(".desktop").replace("/", "-")
             if name in found:
                 continue
-            parser = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",), comment_prefixes=("#",))
-            parser.optionxform = str
-            try:
-                parser.read_string(path.read_text(errors="replace"))
-                row = parser["Desktop Entry"]
-            except (OSError, configparser.Error, KeyError):
-                continue
+            row = launch.entry(path)
             if (row.get("Type") != "Application"
                 or "true" in (row.get("NoDisplay", ""), row.get("Hidden", ""))
                 or not row.get("Exec")):
@@ -121,7 +125,7 @@ def apps() -> dict[str, App]:
             names = {_plain(t) for t in titles if t} | {_plain(name), _plain(name.rpartition(".")[2])}
             words = " ".join([*names, _plain(row.get("Keywords[ru]", "") + " " + row.get("Keywords", ""))])
             found[name] = App(name, titles[0] or titles[1] or name, words, names,
-                              set(row.get("Categories", "").split(";")) - {""})
+                              set(row.get("Categories", "").split(";")) - {""}, launch.blocked(row, launch.command(row)))
     return {k: v for k, v in found.items() if v}
 
 
@@ -168,6 +172,8 @@ def open_app(name: str = "", **_) -> Result:
     if len(found) > 1:
         return Result("Подходит несколько: " + ", ".join(a.name for a in found[:4]) + ". Какую открыть?", False)
     app = found[0]
+    if app.blocked:
+        return Result(launch.ONLY_HUMAN, False, blocked=True)
     before = _units(app.id)
     code, _ = sh("kstart", "--application", app.id, timeout=15)
     if code:
@@ -194,6 +200,8 @@ def try_app(name: str = "", **_) -> Result:
     if len(found) != 1:
         return Result("Подходит несколько: " + ", ".join(a.name for a in found[:4]) + ". Какую проверить?" if found
                       else f"Программы «{str(name)[:40]}» у тебя не нашёл.", False)
+    if found[0].blocked:
+        return Result(launch.ONLY_HUMAN, False, blocked=True)
     code, out = sh("tropo", "try", found[0].id, timeout=120)
     if code == 0:
         return Result(f"Проверил на своём экране: {found[0].name} запускается. Нужна тебе, скажи «открой {found[0].name}».")
@@ -219,12 +227,63 @@ def open_site(url: str = "", said: str = "", **_) -> Result:
         return Result("Не понял адрес сайта.", False)
     # Домашние адреса открываем, только если их назвал сам человек.
     known = (HOST.fullmatch(host) and not host.endswith((".local", ".lan", ".internal"))) or (host and host in said)
-    if (parts.scheme not in ("http", "https") or not known or parts.username or len(url) > 300 or not url.isprintable()
-            or re.search(r"\s", url) or memory.hide(url) != url):
+    if (parts.scheme not in ("http", "https") or not known or parts.username is not None or len(url) > 300
+            or not url.isprintable() or re.search(r'[\s"\\]', url) or memory.hide(url) != url):
         return Result("Такой адрес открывать не стану, проверь его.", False)
     if sh("xdg-open", url, timeout=20)[0]:
         return Result(f"Браузер не открыл {host}.", False)
     return Result(f"Открыл {host}.")
+
+
+# В карте имена модулей из пакетов Arch, разделы из метаданных KCM и категорий systemsettings.
+def _words(text: str) -> set[str]:
+    text = re.sub(r"wi[-‑ ]fi|вай[-‑ ]фай", "wifi", text.casefold().replace("ё", "е"))
+    forms = {"сети": "сеть", "сна": "сон", "тем": "тема", "времени": "время", "мыши": "мышь",
+             "дисплей": "монитор", "дисплея": "монитор"}
+    return {forms.get(w, w) for w in re.findall(r"[а-яa-z0-9_]+", text) if len(w) >= 3
+            and not w.startswith(("настрой", "параметр", "откро", "покаж"))}
+
+
+def settings_for(said: str) -> dict:
+    """Сначала совпадения по названию и словам, затем по разделу. Учитываем окончания."""
+    try:
+        pages = json.loads(Path(__file__).with_name("settings.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    want = _words(said)
+    scores = {}
+    for module, page in pages.items():
+        if not page.get("desktop", True):       # только для телефона, планшета или телевизора
+            continue
+        title = _words(page["name"])
+        words = title | _words(" ".join(page["words"]))
+        section = _words(page["section"])
+        score = 3 if title and title <= want else 0
+        for w in want:
+            if w == module.casefold() or w in words:
+                score += 4
+            elif len(w) >= 4 and any(abs(len(t) - len(w)) <= 2 and t.startswith(w[:max(4, len(w) - 2)])
+                                     for t in words):
+                score += 2
+            elif w in section:
+                score += 1
+        if score:
+            scores[module] = score
+    return {key: pages[key] for key in sorted(scores, key=scores.get, reverse=True)[:8]}
+
+
+def open_settings(module: str = "", said: str = "", **extra) -> Result:
+    # Повторяем отбор по словам человека. Нейросеть может прислать что угодно, даже если есть enum.
+    pages = settings_for(memory.hide(said))
+    if extra or not isinstance(module, str) or module not in pages:
+        return Result("Такой страницы среди подходящих нет. Уточни, что открыть.", False)
+    page = pages[module]
+    title = page["name"]
+    program = "kcmshell6" if page.get("standalone") else "systemsettings"
+    if sh("systemd-run", "--user", "--collect", "--property=Type=exec", "--", program, module)[0]:
+        return Result(f"Не удалось запустить «{title}».", False)
+    note = " Менять здесь можешь только ты." if page["opasno"] else ""
+    return Result(f"Попросил открыть «{title}»." + note)
 
 
 def open_pantry(**_) -> Result:
@@ -238,10 +297,10 @@ FOLDERS = {"downloads": ("DOWNLOAD", "Загрузки"), "documents": ("DOCUMEN
            "music": ("MUSIC", "Музыка"), "videos": ("VIDEOS", "Видео"), "desktop": ("DESKTOP", "Рабочий стол"),
            "home": ("", "Домашняя папка"), "trash": ("", "Корзина")}
 # Как эти папки называют люди. Слово целиком: «видеоредактор» и «фотошоп» это программы.
-_FOLDER = {"downloads": r"загруз(?:ки|ок|ками)|скачанн\w+", "documents": r"документ(?:ы|ов|ами)",
+_FOLDER = {"downloads": r"загруз(?:ки|ок|ками)|скачанн\w+", "documents": r"документ(?:ы|ов|ами)|докумены",
            "pictures": r"изображени(?:я|й|ями)|картин(?:ки|ок|ками)|фото(?:графи(?:и|й|ями))?|фот(?:ки|ок|ками)",
            "music": r"музык(?:а|у|и|ой)", "videos": r"видео(?:запис\w+|ролик\w*|файл\w*)?",
-           "desktop": r"рабоч(?:ий стол|его стола)", "trash": r"корзин(?:а|у|ы|ой)", "home": r"домашн(?:яя|юю|ей)|домой|файлы"}
+           "desktop": r"рабоч(?:ий стол|его стола)", "trash": r"к[ао]рзин(?:а|у|ы|ой)", "home": r"домашн(?:яя|юю|ей)|домой|файлы"}
 
 
 def _folder(words: str) -> str:
@@ -267,7 +326,8 @@ SINK = "@DEFAULT_AUDIO_SINK@"
 
 
 def _volume() -> tuple[int, bool] | None:
-    found = re.match(r"Volume: ([\d.]+)( \[MUTED\])?", sh("wpctl", "get-volume", SINK)[1])
+    code, out = sh("wpctl", "get-volume", SINK)
+    found = not code and re.fullmatch(r"Volume: (\d+(?:\.\d+)?)( \[MUTED\])?", out)
     return (round(float(found[1]) * 100), bool(found[2])) if found else None
 
 
@@ -364,71 +424,272 @@ def _span(seconds: float) -> str:
 
 def _arm(row: dict) -> bool:
     return not sh("systemd-run", "--user", "--collect", "--quiet",
-                  f"--unit={UNIT}{row['id']}", f"--on-calendar=@{int(row['at'])}",
+                  f"--unit={UNIT}{row['id']}", f"--on-calendar=@{math.ceil(row['at'])}",
                   "--timer-property=AccuracySec=1s", ME, "--fire", row["id"])[0]
+
+
+@contextmanager
+def _queue():
+    """Общий замок для виджетов, --fire и команд. Старый формат файла сохраняем."""
+    folder = memory.home()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(folder / "reminders.lock", "a", opener=lambda p, f: os.open(p, f, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = json.loads((folder / "reminders.json").read_text())
+        except FileNotFoundError:
+            data = []
+        except ValueError as error:
+            raise OSError("Повреждён файл напоминаний") from error
+        if not isinstance(data, list):
+            raise OSError("Повреждён файл напоминаний")
+        rows = [r for r in data if isinstance(r, dict) and isinstance(r.get("id"), str)
+                and re.fullmatch("[a-zA-Z0-9_-]{1,64}", r["id"]) and isinstance(r.get("text"), str) and r["text"]
+                and type(r.get("at")) in (int, float) and 0 < r["at"] < 253402300800]
+        if data and not rows:
+            raise OSError("Не удалось прочитать напоминания")
+        yield sorted(rows, key=lambda r: r["at"])
 
 
 def remind(text: str = "", seconds: int | None = None, at: str = "", **_) -> Result:
     now = time.time()
     try:
-        when = now + int(seconds) if seconds else datetime.strptime(str(at).replace("T", " ")[:16], "%Y-%m-%d %H:%M").timestamp()
-    except ValueError:
-        return Result("Не понял, когда напомнить. Скажи, например: через 20 минут.", False)
-    if not now + 1 < when < now + LONGEST:
-        return Result("Это время уже прошло." if when <= now + 1 else "Так далеко не загадываю, до года.", False)
-    text = " ".join(str(text).split())[:200] or "Время вышло"
-    rows = _load("reminders.json", [])
-    if len(rows) >= 30:
-        return Result("У меня уже тридцать напоминаний, больше не удержу. Скажи «отмени напоминания».", False)
-    row = {"id": secrets.token_hex(4), "at": when, "text": memory.hide(text)}
-    _store("reminders.json", [*rows, row])
-    if not _arm(row):
-        _store("reminders.json", rows)
-        return Result("Будильник не завёлся.", False)
+        if seconds is not None and not (at and str(seconds) == "0"):      # нейросеть заполняет и лишнее поле, нулём
+            if type(seconds) is not int and not re.fullmatch(r"[0-9]{1,9}", str(seconds)):
+                raise ValueError
+            when = now + int(seconds)
+        else:
+            clock = str(at).replace("T", " ")
+            when = datetime.strptime(clock, "%Y-%m-%d %H:%M:%S" if clock.count(":") == 2 else "%Y-%m-%d %H:%M").timestamp()
+    except (ValueError, OverflowError, OSError):
+        return Result("Не понял, когда напомнить. Скажи, например, через 20 минут.", False)
+    if not now < when <= now + LONGEST:
+        return Result("Это время уже прошло." if when <= now else "Так далеко не загадываю, до года.", False)
+    text = memory.hide(" ".join(str(text).split()))[:200] or "Время вышло"
+    row = {"id": secrets.token_hex(8), "at": when, "text": text}
+    try:
+        with _queue() as rows:
+            if len(rows) >= 30:
+                return Result("Уже есть 30 напоминаний. Скажи «покажи напоминания».", False)
+            _store("reminders.json", [*rows, row])
+    except OSError:
+        return Result("Не смог записать напоминание на диск.", False)
+    armed = _arm(row)
     clock = datetime.fromtimestamp(when)
-    today = clock.date() - datetime.now().date()
+    today = clock.date() - datetime.fromtimestamp(now).date()
     day = "" if not today.days else "завтра " if today == timedelta(days=1) else f"{clock:%d.%m} "
-    return Result(f"Напомню через {_span(when - now)}" + (f", {day}в {clock:%H:%M}" if when - now >= 3600 else "") + f": {text}.")
+    exact = f", {day}в {clock:%H:%M}" if when - now >= 3600 else ""
+    warning = "" if armed else " Будильник не завёлся. Виджет покажет с задержкой."
+    return Result(f"Напомню через {_span(when - now)}{exact}: {text}.{warning}")
 
 
 def reminders(do: str = "list", **_) -> Result:
-    rows = sorted(_load("reminders.json", []), key=lambda r: r["at"])
-    if not rows:
-        return Result("Напоминаний нет.")
-    if do == "cancel":
-        for row in rows:
-            sh("systemctl", "--user", "stop", f"{UNIT}{row['id']}.timer")
-        _store("reminders.json", [])
-        return Result(f"Снял напоминания: {len(rows)}.")
-    lines = [f"• через {_span(max(1, r['at'] - time.time()))}: {r['text']}" for r in rows]
-    return Result("\n".join(lines), keep="Показал напоминания.")
+    try:
+        with _queue() as rows:
+            if not rows:
+                return Result("Напоминаний нет.")
+            if do == "one" and len(rows) > 1:
+                return Result("Их несколько. Снять все сразу? Напиши «отмени все напоминания».", False)
+            if do not in ("one", "cancel"):
+                now = time.time()
+                lines = [f"• через {_span(max(1, r['at'] - now))}: {r['text']}" for r in rows]
+                return Result("\n".join(lines), keep="Показал напоминания.")
+            _store("reminders.json", [])
+    except OSError:
+        return Result("Не смог прочитать или изменить напоминания на диске.", False)
+    sh("systemctl", "--user", "stop", *(f"{UNIT}{r['id']}.timer" for r in rows))
+    return Result(f"Снял напоминания: {len(rows)}.")
+
+
+def _message(row: dict, now: float) -> str:
+    late = now - row["at"]
+    return row["text"] + (f" (было {_span(late)} назад)" if late > 120 else "")
 
 
 def news() -> str:
-    """Что пора показать. Заодно заводим то, что потерялось вместе с перезагрузкой."""
-    now, rows = time.time(), _load("reminders.json", [])
-    due = [r for r in rows if r["at"] <= now + 1]
-    if due:
-        _store("reminders.json", [r for r in rows if r not in due])
-    timers = (sh("systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", f"{UNIT}*.timer")[1]
-              if len(rows) > len(due) else "")
-    for row in rows:
-        if row not in due and row["id"] not in timers:
-            _arm(row)
-    return "\n".join(r["text"] + (f" (было {_span(now - r['at'])} назад)" if now - r["at"] > 120 else "") for r in due)
+    """Виджет забирает просроченное и восстанавливает будущие таймеры после входа."""
+    try:
+        with _queue() as rows:
+            now = time.time()
+            due = [r for r in rows if r["at"] <= now]
+            future = rows[len(due):]
+            if due:
+                _store("reminders.json", future)
+    except OSError:
+        return ""  # повторим при следующем опросе
+    if future:
+        code, out = sh("systemctl", "--user", "list-units", "--all", "--plain", "--no-legend", f"{UNIT}*.timer")
+        timers = set(out.split()) if not code else set()
+        for row in future:
+            if f"{UNIT}{row['id']}.timer" not in timers:
+                _arm(row)
+    return "\n".join(_message(r, now) for r in due)
 
 
 def fire(number: str) -> None:
-    """Зовёт systemd в срок. Показывает виджет, а если его нет на столе, обычное уведомление."""
+    """Даём виджету время. Без него уведомляем сами, при отказе оставляем запись."""
+    try:
+        with _queue() as rows:
+            if not any(r["id"] == number and r["at"] <= time.time() for r in rows):
+                return
+    except OSError:
+        return
     for sound in ("ocean/stereo/alarm-clock-elapsed.oga", "freedesktop/stereo/alarm-clock-elapsed.oga"):
         if (path := Path("/usr/share/sounds") / sound).exists():
             sh("pw-play", "--volume=0.5", str(path), timeout=8)
             break
     time.sleep(4)
-    rows = _load("reminders.json", [])
-    if mine := [r for r in rows if r["id"] == number]:
-        _store("reminders.json", [r for r in rows if r["id"] != number])
-        sh("notify-send", "-a", "Тропо", "-i", "tropo", "Напоминание", mine[0]["text"])
+    try:
+        with _queue() as rows:
+            now = time.time()
+            for row in rows:
+                if row["id"] == number and row["at"] <= now:
+                    # На полном диске не показываем то, что не сможем снять.
+                    rows.remove(row)
+                    new = _prepare("reminders.json", rows)
+                    if not sh("notify-send", "-a", "Тропо", "-i", "tropo", "--", "Напоминание", _message(row, now))[0]:
+                        new.replace(memory.home() / "reminders.json")
+                    else:
+                        new.unlink(missing_ok=True)
+                    return
+    except OSError:
+        return
+
+
+# ---------- проверка без ключа. В разговоре оставляем только итог, без показаний.
+
+
+def _report(text: str) -> Result:
+    return Result(text, keep="Показал результат проверки на этом компьютере.")
+
+
+def check_sound() -> Result:
+    sound = _volume()
+    if sound is None:
+        return _report("Не вижу звуковой выход. Проверь подключение и выбери выход в настройках звука.")
+    level, muted = sound
+    if muted:
+        return _report(f"Звук выключен, громкость {level}%. Скажи «включи звук».")
+    if level < 5:
+        return _report(f"Громкость всего {level}%. Скажи «звук 40%».")
+    return _report(f"Звук включён, громкость {level}%. Если тихо, проверь выход и громкость программы в настройках звука.")
+
+
+def check_internet() -> Result:
+    """Только последние показания NetworkManager. Сами в сеть не выходим."""
+    nm = "org.freedesktop.NetworkManager"
+
+    def read(prop):
+        code, out = sh("busctl", "--system", "get-property", nm, "/org/freedesktop/NetworkManager", nm, prop, timeout=2)
+        return out if not code else ""
+
+    state = read("State")
+    if state == "u 10":
+        return _report("Управление сетью выключено. Проверь настройки сети и режим полёта.")
+    if state == "u 20":
+        return _report("Нет подключения к сети. Выбери сеть Wi-Fi или проверь кабель.")
+    if state in ("u 30", "u 40"):
+        return _report("Подключение меняется. Спроси ещё раз через минуту.")
+    if state not in ("u 50", "u 60", "u 70"):
+        return _report("Не получил состояние сети. Проверь подключение в настройках Wi-Fi и сети.")
+    status = read("Connectivity")
+    return _report({
+        "u 1": "По данным системы выхода в интернет нет. Проверь подключение и роутер.",
+        "u 2": "Сеть может требовать входа. Открой браузер и проверь страницу входа сам.",
+        "u 3": "Система видит сеть, но доступ ограничен. Проверь интернет на другом устройстве в этой сети.",
+        "u 4": "По последней проверке системы интернет доступен. Попробуй другой сайт.",
+    }.get(status, "Подключение есть. Доступ в интернет система не подтвердила."))
+
+
+def _space() -> str:
+    lines = []
+    for name, path in (("Домашний раздел", Path.home()), ("Система", Path("/"))):
+        try:
+            disk = shutil.disk_usage(path)
+        except OSError:
+            lines.append(f"{name} — не смог проверить место.")
+            continue
+        warning = " Мало места." if disk.free < 2e9 or disk.free < disk.total * .05 else ""
+        lines.append(f"{name} — свободно {disk.free / 1e9:.1f} ГБ из {disk.total / 1e9:.1f}.{warning}")
+    return "\n".join(lines)
+
+
+def disk_space() -> Result:
+    # Считаем только занятые блоки. Имена личных файлов не показываем, содержимое не читаем.
+    lines = [_space()]
+    end = time.monotonic() + 3
+    sizes = []
+    partial = False
+    home = Path.home()
+    for key in ("downloads", "videos", "pictures", "music", "documents", "desktop"):
+        kind, title = FOLDERS[key]
+        if time.monotonic() >= end:
+            partial = True
+            break
+        code, place = sh("xdg-user-dir", kind, timeout=1)
+        if code or not place:
+            partial = True
+            continue
+        folder = Path(place)
+        if folder.parent != home or folder.name == ".." or folder.is_symlink():
+            partial = True
+            continue
+        size = 0
+        pending = [folder]
+        while pending:
+            if time.monotonic() >= end:
+                partial = True
+                break
+            try:
+                with os.scandir(pending.pop()) as items:
+                    for item in items:
+                        if time.monotonic() >= end:
+                            partial = True
+                            pending.clear()
+                            break
+                        if item.is_dir(follow_symlinks=False):
+                            pending.append(item.path)
+                        elif item.is_file(follow_symlinks=False):
+                            size += item.stat(follow_symlinks=False).st_blocks * 512
+            except OSError:
+                partial = True
+        sizes.append((size, title))
+    if sizes:
+        lines.append("Примерно по папкам:")
+        lines.extend(f"{title} — {size / 1e6:.0f} МБ" for size, title in sorted(sizes, reverse=True))
+    if partial:
+        lines.append("Часть папок не удалось учесть.")
+    lines.append("Проверь загрузки и корзину. Сам ничего не удаляю.")
+    return _report("\n".join(lines))
+
+
+def check_computer() -> Result:
+    lines = [_space()]
+    try:
+        data = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+)", Path("/proc/meminfo").read_text(), re.M))
+        free = int(data["MemAvailable"]) / int(data["MemTotal"])
+        lines.append(f"Память занята на {1 - free:.0%}." + (" Закрой лишние программы." if free < .1 else ""))
+    except (OSError, KeyError, ValueError, ZeroDivisionError):
+        lines.append("Не смог проверить память.")
+    lines.extend((check_sound().say, check_internet().say, "Ничего не менял."))
+    return _report("\n".join(lines))
+
+
+CHECKS = {
+    "check_computer": ("Проверить компьютер",
+                       r"проверь (?:компьютер|комп|ноутбук|пк)|диагностика|проверка компьютера|"
+                       r"(?:все|компьютер|комп|ноутбук) (?:тормозит|тупит|зависает)|тормозит"),
+    "check_sound": ("Проверить звук",
+                    r"нет звука|звук пропал|пропал звук|(?:ничего )?не слышно|не слышу ничего|ничего не слышу|"
+                    r"колонки молчат|(?:проверь|почини|не работает) звук|звук не работает"),
+    "check_internet": ("Проверить подключение к интернету",
+                       r"нет (?:интернета|сети|инета)|пропал интернет|интернет (?:не работает|пропал)|"
+                       r"(?:проверь|почини|не работает) (?:сеть|интернет|вай[ -]?фай|wi-?fi)|"
+                       r"(?:сайты|страницы) не (?:открываются|грузятся)|не (?:открываются|грузятся) (?:сайты|страницы)"),
+    "disk_space": ("Посмотреть место на диске",
+                   r"(?:мало|нет|не хватает|сколько(?: свободного)?|сколько осталось) места(?: на диске)?|"
+                   r"что занимает место(?: на диске)?|проверь диск|диск заполнен"),
+}
 
 
 # ---------- система: смотреть можно, менять только после «Да»
@@ -436,7 +697,9 @@ def fire(number: str) -> None:
 def services(**_) -> Result:
     names = []
     for scope in ((), ("--user",)):
-        out = sh("systemctl", *scope, "--failed", "--plain", "--no-legend")[1]
+        code, out = sh("systemctl", *scope, "--failed", "--plain", "--no-legend")
+        if code:
+            return Result("Не удалось проверить службы.", False)
         names += [line.split()[0] for line in out.splitlines() if line.strip()]
     if not names:
         return Result("Все службы живы.")
@@ -601,39 +864,68 @@ TOOLS = [
     _tool("remind", "Таймер или напоминание: seconds от сейчас или at 'ГГГГ-ММ-ДД ЧЧ:ММ'", ("text",), text=_S, seconds=_I, at=_S),
     _tool("reminders", "Показать или снять все напоминания", ("do",), do={"type": "string", "enum": ["list", "cancel"]}),
     _tool("desktop", "Переключить рабочий стол: номер, имя, next или previous", ("to",), to=_S),
+    *(_tool(name, title + ". Только проверка, ничего не меняет") for name, (title, _) in CHECKS.items()),
     _tool("services", "Показать человеку упавшие службы"),
     _tool("install", "Поставить программу, спросит человека", ("name",), name=_S),
     _tool("remove", "Удалить программу, спросит человека", ("name",), name=_S),
     _tool("restart_service", "Перезапустить системную службу, спросит человека", ("name",), name=_S),
-    _tool("undo", "Вернуть последнюю установку или удаление"),
+    _tool("undo", "Вернуть последнее изменение малыша"),
 ]
-HANDS = {f.__name__: f for f in (open_app, try_app, use_app, open_pantry, open_site, open_folder,
-                                 volume, player, remind, reminders, desktop, services,
+
+
+def help_local() -> Result:
+    return Result("Без ключа понимаю «открой загрузки», «звук 30%», «пауза», «стол 2», "
+                  "«таймер на 5 минут», «покажи напоминания», «проверь компьютер», «нет звука», "
+                  "«нет интернета», «мало места». Для разговора скажи «добавь ключ».")
+
+
+def vopros(question: str) -> Result:
+    """Уточнение не ждёт «Да» и не оставляет отложенной команды."""
+    return Result(question, False)
+
+
+HANDS = {f.__name__: f for f in (vopros, help_local, open_app, try_app, use_app, open_settings, open_pantry, open_site,
+                                 open_folder, volume, player, remind, reminders, desktop, services,
+                                 check_computer, check_sound, check_internet, disk_space,
                                  install, remove, restart_service, undo)}
-OWNERS = {"install", "remove", "restart_service"}    # чужому сразу говорим «нет», а не обещаем. Не пускает его root.py
+OWNERS = {"install", "remove", "restart_service", "undo"}    # чужому сразу говорим «нет». Не пускает его root.py
+
+
+def tools_for(said: str) -> list[dict]:
+    pages = settings_for(said)
+    if not pages:
+        return TOOLS
+    choices = "\n".join(f"{key} — {p['section']}, {p['name']}" for key, p in pages.items())
+    return [*TOOLS, _tool("open_settings", "Открыть одну страницу Параметров системы. Меняет сам человек.\n" + choices,
+                          ("module",), module={"type": "string", "enum": list(pages)})]
 
 
 def do(calls: list[tuple[str, dict]], said: str) -> Result:
-    """Выполнить по порядку. После вопроса остальное не делаем: сначала ответ человека."""
+    """Выполнить по порядку. После вопроса или запрета ждём человека."""
+    if len(calls) > 1 and any(name in CHECKS for name, _ in calls):
+        return Result("Сначала попроси одну проверку. Ничего не менял.", False)
+    if any(name == "open_settings" for name, _ in calls) and len(calls) != 1:
+        return Result("Могу открыть только одну страницу за раз. Какую выбрать?", False)
     rows, log = [], []
     for name, args in calls[:4]:
         try:
             if name in OWNERS and not mine():
-                row = Result(STRANGER, False)
+                row = Result(STRANGER, False, blocked=True)
             else:
                 row = HANDS[name](**{k: v for k, v in args.items() if k != "said"},
-                                  **({"said": said} if name == "open_site" else {}))
+                                  **({"said": said} if name in ("open_site", "open_settings") else {}))
         except KeyError:
             row = Result("Такого я не умею.", False)
         except Exception as error:             # одна сломанная рука не повод молчать
             print(f"{name}: {type(error).__name__}", file=sys.stderr)
             row = Result("Не вышло: что-то сломалось у меня самого.", False)
         rows.append(row)
-        log.append([name, args, "ждём ответа человека" if row.ask else "готово" if row.ok else "не вышло"])
-        if row.ask:
+        status = "ждём ответа человека" if row.ask else "готово" if row.ok else "не вышло"
+        log.append([name, args, launch.BAN if row.blocked else status])
+        if row.ask or row.blocked:
             break
     return Result("\n".join(r.say for r in rows), all(r.ok for r in rows), rows[-1].ask,
-                  "\n".join(r.keep or r.say for r in rows), log)
+                  "\n".join(r.keep or r.say for r in rows), log, blocked=rows[-1].blocked)
 
 
 # ---------- простые просьбы понимаем сами: быстрее, даром и работает без единого ключа
@@ -641,8 +933,9 @@ def do(calls: list[tuple[str, dict]], said: str) -> Result:
 _N = {"одну": 1, "один": 1, "две": 2, "два": 2, "три": 3, "четыре": 4, "пять": 5,
       "десять": 10, "пятнадцать": 15, "двадцать": 20, "тридцать": 30}
 _NUM = r"(\d{1,4}|" + "|".join(_N) + ")"
-_TIME = rf"(?:(полчаса)|(?:{_NUM} )?(секунд\w*|минут\w*|час\w*))"
-_ORDER = {"перв": 1, "втор": 2, "трет": 3, "четв": 4, "пят": 5, "шест": 6, "седьм": 7, "восьм": 8}
+_TIME = rf"(?:(пол ?часа)|(?:{_NUM} ?)?(секунд[уыа]?|минут[уыа]?|час(?:а|ов)?|сек|мин|ч)\b)"
+_ORDER = {"первый": "1", "второй": "2", "третий": "3", "четвертый": "4", "пятый": "5", "шестой": "6",
+          "седьмой": "7", "восьмой": "8", "следующий": "next", "предыдущий": "previous"}
 
 
 def _seconds(half: str, number: str, unit: str) -> int:
@@ -651,40 +944,103 @@ def _seconds(half: str, number: str, unit: str) -> int:
     return (_N.get(number) or int(number or 1)) * {"с": 1, "м": 60, "ч": 3600}[unit[0]]
 
 
+_LAYOUT = str.maketrans("qwertyuiop[]asdfghjkl;'zxcvbnm,.", "йцукенгшщзхъфывапролджэячсмитьбю")
+
+
+def _request(text: str) -> str:
+    low = " ".join(text.casefold().replace("ё", "е").split()).strip(" .!")
+    if re.fullmatch(r"[a-z0-9%,;\[\]' ]+", low):
+        low = low.translate(_LAYOUT)
+    low = re.sub(r"[\s,]+(?:пожалуйста|плиз|пж|блин)$|"
+                 r"^(?:(?:эй|слушай|тропо|малыш|сынок|пожалуйста|а|ну|блин)[\s,]+)+", "", low)
+    low = re.sub(r"^(?:открои|аткрой) ", "открой ", low)
+    # Склеенные слова разбираем только в начале просьбы. Имена и адреса не исправляем.
+    low = re.sub(r"^(открой|запусти|сделай|включи|выключи|отключи)те\b", r"\1", low)
+    low = re.sub(r"^(открой|запусти|сделай|включи|выключи|отключи)(?!ть)(?=[а-я]{3})", r"\1 ", low)
+    return re.sub(r"^(таймер|звук|громкость|стол)(?=\d|на\d)", r"\1 ", low)
+
+
 def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
-    """Что понятно и без нейросети. alone: её нет, поэтому на «поставь» показываем и похожее, а не только точное."""
-    low = re.sub(r"[\s,]+(?:пожалуйста|плиз)$|^(?:(?:эй|слушай|тропо|малыш|пожалуйста|а|ну)[\s,]+)+", "",
-                 " ".join(text.casefold().replace("ё", "е").split()).strip(" .!?"))
-    if m := re.fullmatch(r"(?:сделай |поставь |выстави )?(?:громкость|звук)(?: на)? (\d{1,3}) ?(?:%|процент\w*)?", low):
+    """Что понятно без нейросети. Без ключа можем предложить похожие пакеты."""
+    low = _request(text)
+    for name, (_, pattern) in CHECKS.items():
+        if re.fullmatch(pattern, low.rstrip("?")):
+            return [(name, {})]
+    if alone and low.rstrip("?") in ("помощь", "справка", "что ты умеешь", "что умеешь", "помоги"):
+        return [("help_local", {})]
+    # Вопрос о команде не даёт согласия на действие.
+    if "?" in low:
+        if re.fullmatch(r"(?:(?:что упало|какие службы упали)|где взять ключ|"
+                        r"какие(?: у меня)?(?: есть)? (?:напоминания|таймеры))\?+", low):
+            low = low.rstrip("?")
+        else:
+            return []
+    if re.fullmatch(r"(?:открой|запусти|покажи)(?: мне)?(?: сайт| папку| программу| приложение)?", low):
+        return [("vopros", {"question": "Что открыть? Напиши просьбу целиком."})]
+    if re.fullmatch(r"(?:удали|снеси|установи|поставь)(?: мне)?(?: программу)?", low):
+        return [("vopros", {"question": "Какую программу? Повтори просьбу с названием."})]
+    if re.fullmatch(r"(?:(?:поставь|заведи|запусти) )?таймер(?: на)?(?: \d+)?|засеки", low):
+        return [("vopros", {"question": "На сколько поставить таймер? Напиши, например, «таймер на 5 минут»."})]
+    if re.fullmatch(r"(?:переключи|перейди на)(?: рабочий)? стол", low):
+        return [("vopros", {"question": "На какой стол перейти? Напиши, например, «стол 2»."})]
+    if re.fullmatch(r"(?:звук|громкость)(?: на сколько[ -]нибудь)?", low):
+        return [("vopros", {"question": "Какую громкость поставить? Напиши, например, «звук 30%»."})]
+    # Жалоба с явной просьбой изменить громкость.
+    low = re.sub(r"^(?:орет(?: зараза)?|(?:ничего )?не слышно)[, ]+(?=сделай )", "", low)
+    if low in ("звук наполовину", "громкость наполовину"):
+        return [("volume", {"to": 50})]
+    if low in ("выруби звук", "звук выруби", "сделай без звука", "без звука сделай"):
+        return [("volume", {"mute": True})]
+    level = r"(?:звук|громкость|громкости)"
+    if m := re.fullmatch(rf"(прибавь|добавь|увеличь|убавь|уменьши) {level}|{level} (прибавь|добавь|увеличь|убавь|уменьши)", low):
+        low = "тише" if (m[1] or m[2]) in ("убавь", "уменьши") else "громче"
+    if low == "слишком громко":
+        low = "тише"
+    if low == "еле слышно":
+        low = "громче"
+    low = re.sub(r"^звук (включи|выключи|верни|отключи|убери)$", r"\1 звук", low)
+    if m := re.fullmatch(r"(?:сделай |поставь |выстави |верни )?(?:громкость|звук) (?:на ?)?(\d{1,3}) ?(?:%|процент\w*)?", low):
         return [("volume", {"to": int(m[1])})]
-    if m := re.fullmatch(r"(?:сделай |давай )?(?:звук )?(?:по)?(тише|громче)", low):
+    if m := re.fullmatch(r"(?:сделай |давай )?(?:звук )?(?:по)?(тише|громче)е?(?: чуток| чутка| немного)?", low):
         return [("volume", {"by": 10 if m[1] == "громче" else -10})]
     if m := re.fullmatch(r"(включи|верни|выключи|отключи|убери) звук", low):
         return [("volume", {"mute": m[1] not in ("включи", "верни")})]
-    if re.fullmatch(r"(?:поставь на |нажми )?пауз[ау]|останови (?:музыку|видео)", low):
+    if re.fullmatch(r"(?:(?:поставь |видео |музыку )?на |нажми )?пауз[ау]|останови (?:музыку|видео)", low):
         return [("player", {"do": "pause"})]
     if re.fullmatch(r"(?:продолжи|сними с паузы|включи дальше)(?: музыку| видео)?", low):
         return [("player", {"do": "play"})]
+    if re.fullmatch(r"след\.? (?:трек|песня|видео)", low):
+        return [("player", {"do": "next"})]
+    if re.fullmatch(r"(?:верни |включи )?прошл\w+ (?:трек|песню|видео)", low):
+        return [("player", {"do": "previous"})]
     if m := re.fullmatch(r"(?:включи |поставь )?(следующ|предыдущ)\w+ (?:трек|песн\w+|видео)", low):
         return [("player", {"do": "next" if m[1] == "следующ" else "previous"})]
-    if m := re.fullmatch(rf"(?:(?:поставь |заведи |запусти )?таймер |засеки (?:таймер )?)(?:на )?{_TIME}", low):
+    if m := re.fullmatch(rf"(?:(?:поставь |заведи |запусти )?таймер |засеки (?:таймер )?)(?:на ?)?{_TIME}", low):
         return [("remind", {"text": "Время вышло", "seconds": _seconds(*m.groups())})]
     if m := re.fullmatch(rf"напомни(?: мне)? через {_TIME}[\s,:]*(.*)", low):
         return [("remind", {"text": m[4], "seconds": _seconds(*m.groups()[:3])})]
     if m := re.fullmatch(rf"напомни(?: мне)?[\s,:]+(.+?) через {_TIME}", low):
         return [("remind", {"text": m[1], "seconds": _seconds(*m.groups()[1:])})]
-    if re.fullmatch(r"(?:какие|покажи)(?: у меня)?(?: есть)? напоминания", low):
+    if m := re.fullmatch(r"напомни(?: мне)? (?:((?:после)?завтра|сегодня) )?в (\d{1,2}):(\d{2})[ ,:]*(.*)", low):
+        date = datetime.fromtimestamp(time.time()).date() + timedelta(days={"завтра": 1, "послезавтра": 2}.get(m[1], 0))
+        return [("remind", {"text": m[4], "at": f"{date} {m[2]}:{m[3]}"})]
+    if re.fullmatch(r"напомни(?: .+)?", low) and not re.search(
+            r"\b(?:через|завтра|сегодня|послезавтра|в|утром|вечером|потом)\b", low):
+        return [("vopros", {"question": "Когда и о чём напомнить? Например, «напомни через час про обед»."})]
+    if re.fullmatch(r"(?:какие|покажи)(?: у меня)?(?: есть)? (?:напоминания|таймеры)", low):
         return [("reminders", {"do": "list"})]
-    if re.fullmatch(r"(?:отмени|сними|удали)(?: все)? (?:напоминани[ея]|таймеры?)", low):
+    if re.fullmatch(r"(?:отмени|сними|удали) (?:напоминание|таймер)", low):
+        return [("reminders", {"do": "one"})]
+    if re.fullmatch(r"(?:отмени|сними|удали)(?: все)? (?:напоминания|таймеры)", low):
         return [("reminders", {"do": "cancel"})]
     go = r"(?:(?:открой|переключи(?:сь)?(?: на)?|перейди на|покажи) )?(?:рабочий )?"
     if m := re.fullmatch(go + r"стол (?:номер )?(\d{1,2})", low):
         return [("desktop", {"to": m[1]})]
-    if m := re.fullmatch(go + r"(следующ|предыдущ|перв|втор|трет|четв|пят|шест|седьм|восьм)\w* (?:рабочий )?стол", low):
-        return [("desktop", {"to": {"следующ": "next", "предыдущ": "previous"}.get(m[1]) or str(_ORDER[m[1]])})]
-    if re.fullmatch(r"(?:что|какие службы|кто) упал[оаи]?|упавшие службы", low):
+    if (m := re.fullmatch(go + r"(\w+) (?:рабочий )?стол", low)) and m[1] in _ORDER:
+        return [("desktop", {"to": _ORDER[m[1]]})]
+    if re.fullmatch(r"что упало|какие службы упали|(?:покажи )?упавшие службы", low):
         return [("services", {})]
-    if re.fullmatch(r"(?:открой|покажи) кладовую|(?:добавь|добавить|вставить|дать) (?:тебе )?ключ|где взять ключ", low):
+    if re.fullmatch(r"ключ|(?:открой|покажи) кладовую|(?:добавь|добавить|вставить|дать) (?:тебе )?ключ|где взять ключ", low):
         return [("open_pantry", {})]
     if re.fullmatch(r"отмени|верни(?: все)? как было|отмени (?:установку|удаление)", low):
         return [("undo", {})]
@@ -701,12 +1057,23 @@ def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
         return [("open_folder", {"name": folder})]
     if alone and re.match(r"открой .*\bпапк[ау]\b", low):
         return [("open_folder", {})]           # такой не знаем: скажет, какие умеет
-    if m := re.fullmatch(r"(?:открой|запусти) (?:мне )?(?:(папку|сайт|программу) )?(.+)", low):
+    if m := re.fullmatch(r"(?:открой|запусти) (?:мне )?(?:(папку|сайт|программу|приложение) )?(.+)", low):
         kind, name = m[1], m[2]
+        if name == "калькулятр" and kind != "сайт":
+            name = "калькулятор"
         if kind in (None, "сайт") and HOST.fullmatch(name):
+            if not kind and any(app.id.casefold() == name for app in apps().values()):
+                return [("open_app", {"name": name})]
             return [("open_site", {"url": name})]
-        if kind in (None, "программу") and (len(find_app(name)) == 1 or (alone and len(name.split()) < 4)):
-            return [("open_app", {"name": name})]
+        if kind in (None, "программу", "приложение"):
+            found = find_app(name)
+            # Совпало лишь ключевое слово ярлыка, например «обновления» у Discover.
+            if (len(found) == 1 and not kind and not alone and name not in KNOWN
+                    and name not in ("браузер", "интернет", "веб-браузер") and name not in found[0].names
+                    and settings_for(name)):
+                return []
+            if len(found) == 1 or (alone and len(name.split()) < 4):
+                return [("open_app", {"name": name})]
     return []
 
 

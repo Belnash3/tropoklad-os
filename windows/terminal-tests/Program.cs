@@ -492,11 +492,14 @@ Check("нейросеть: адрес только с шифрованием, к
     brain.Use("https://api.example.com/v1", "model-1", "secret-key");
     brain.Save();
     if (File.ReadAllText(saved).Contains("secret-key")) throw new Exception("ключ открыт");
-    Same("api.example.com", new Brain(saved, Flip, Flip).Host);
+    var other = new Brain(saved, Flip, Flip);
+    Same("api.example.com", other.Host);
+    Same(false, other.Forgotten);
     File.WriteAllText(saved, "{\"address\":null}");
     Same(false, new Brain(saved, Flip, Flip).Ready);
     brain.Forget();
     Same(false, File.Exists(saved) || brain.Ready);
+    Same(true, other.Forgotten);   // во втором окне ключ ещё в памяти, но спрашивать по нему уже нельзя
 });
 
 Check("сбой ключа Windows не роняет окно", () => Same(true, Engine.Known(new System.Security.Cryptography.CryptographicException())));

@@ -68,11 +68,10 @@ class File:
         if not self.sha:
             self.part.unlink(missing_ok=True)
 
-    def got(self) -> int:
-        """Сколько байт уже на диске."""
-        for path in (self.path, self.part):
-            with suppress(OSError):
-                return path.stat().st_size
+    def got(self, *, partial: bool = False) -> int:
+        """Пока качаем, считаем только .part. В кэше может лежать испорченный файл."""
+        with suppress(OSError):
+            return (self.part if partial else self.path).stat().st_size
         return 0
 
     def settle(self, complete: bool = False) -> bool:
@@ -99,7 +98,12 @@ class File:
         return True
 
     def ready(self) -> bool:
-        return self.path.is_file() and (not self.size or self.path.stat().st_size == self.size)
+        if not self.path.is_file() or (self.size and self.path.stat().st_size != self.size):
+            return False
+        if self.sha:
+            with self.path.open("rb") as file:
+                return hashlib.file_digest(file, "sha256").hexdigest() == self.sha
+        return True
 
 
 def number(n: int, one: str, few: str, many: str) -> str:
@@ -159,14 +163,14 @@ def load(files: list[File], tell=lambda text: None, *, patience: float = PATIENC
     total = sum(f.size for f in files)
     todo = [f for f in files if not f.ready() and not f.settle()]
     base = sum(f.got() for f in files if f not in todo)     # готовое, вместе с прошлым разом
-    first = best = base + sum(f.got() for f in todo)
+    first = best = base + sum(f.got(partial=True) for f in todo)
     last = time.monotonic()
     past = deque([(last, best)])
     left = len(todo)
 
     def look() -> None:
         nonlocal best, last, left
-        now, got = time.monotonic(), base + sum(f.got() for f in todo)
+        now, got = time.monotonic(), base + sum(f.got(partial=True) for f in todo)
         if got > best or len(todo) < left:
             if now - last >= STALL / 2:     # связь вернулась: скорость меряем заново, иначе обещаем пять часов
                 past.clear()
