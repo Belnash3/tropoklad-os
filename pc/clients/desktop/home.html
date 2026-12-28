@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+<link rel="stylesheet" href="link.css"><link rel="stylesheet" href="desktop.css">
+<title>Tropo Link</title>
+</head><body>
+<main id="account">
+ <div class="brand"><img src="mark.svg" width="31" height="31" alt=""> <b>ТРОПОКЛАД</b><span>/</span> Tropo Link</div>
+ <div class="mast">
+  <article>
+   <div class="art"><i></i><i></i><i></i><div class="sun"></div><div class="hill far"></div><div class="hill"></div></div>
+   <div class="story"><small>ТРОПОКЛАД OS &ensp; / &ensp; PC</small>
+    <h1>Ваш рабочий стол<br>по локальной сети</h1>
+    <p>Подключитесь к компьютеру с Тропокладом. Клавиши и микрофон можно включить во время сеанса.</p>
+   </div>
+  </article>
+  <form id="login">
+   <small>ЧАСТНАЯ СЕТЬ</small>
+   <h2>Подключение</h2>
+   <label>Имя или IP-адрес сервера<input id="address" placeholder="192.168.1.30:8443" value="tropoklad.local" maxlength="160" required autocomplete="off" spellcheck="false"></label>
+   <p role="status" id="notice"></p>
+   <button id="submit" class="primary">Подключиться <span>→</span></button>
+   <p class="note">Адрес можно посмотреть в меню Tropo Link на сервере или командой <code>tropo-web</code>.</p>
+  </form>
+ </div>
+ <footer><span><i class="dot"></i> Локальная сеть</span><span>Ctrl + Alt + Shift + Q &nbsp;·&nbsp; Освободить клавиши</span></footer>
+</main><script src="home.js"></script></body></html>

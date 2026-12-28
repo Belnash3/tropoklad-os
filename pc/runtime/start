@@ -1,0 +1,21 @@
+#!/bin/bash
+set -u
+umask 077
+cd "$HOME"
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP QT_QPA_PLATFORM QT_QUICK_BACKEND MOZ_ENABLE_WAYLAND TERMINAL BROWSER
+systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service
+systemctl --user start tropoklad-session.target
+systemctl --user restart tropo-shell.service
+/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+swaync &
+# Доступ к экрану только по закрытому сокету сессии, сеть обслуживает tropo-web.
+systemctl --user restart tropo-display.service
+if [[ $(cat /etc/tropoklad/edition) == desktop ]]; then
+    swayidle -w timeout 900 'tropo-tools lock' before-sleep 'tropo-tools lock' &
+fi
+if [[ -e .config/tropoklad/clipboard ]]; then wl-paste --type text --watch cliphist store & fi
+xdg-user-dirs-update
+# Остановить сервисы при завершении именно этой сессии.
+swaymsg -m -t subscribe '["shutdown"]' >/dev/null
+systemctl --user stop tropo-display.service tropo-shell.service tropoklad-session.target
+

@@ -1,0 +1,9 @@
+[Unit]
+Description=Tropo Link • локальный сертификат этой установки
+After=local-fs.target network.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tropo-web init
+RemainAfterExit=true
+UMask=0077
+

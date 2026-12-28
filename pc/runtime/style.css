@@ -1,0 +1,88 @@
+* { font-family: "Noto Sans", "JetBrainsMono Nerd Font", sans-serif; font-size: 13px;
+  color: @fg; text-shadow: none; -gtk-icon-shadow:none; }
+window, window.background { background:transparent; }
+box#top { background: @floor; border-bottom: 1px solid @edge; padding: 3px 10px; }
+box#card, box#pet, box#toast { background: @bg; border: 1px solid @edge; border-radius: 14px; padding: 20px; }
+box#pet { border-radius: 12px; padding: 14px 16px; }
+box#toast { border-radius: 9px; padding: 10px 18px; border-color:@mint; }
+box#line { background: @layer; padding: 10px 12px; border-radius: 8px; }
+box#track { background: @layer; padding: 4px; border-radius: 9px; }
+button, button.flat { padding: 6px 10px; min-height: 20px; min-width: 16px; background: transparent;
+ border: 1px solid transparent; border-radius: 6px; box-shadow:none; outline:none; }
+button:hover, button.flat:hover, button:focus, button#tile:hover, button#active { background: @sel; }
+button:focus { border-color: alpha(@mint, .5); }
+button#selected, button#primary { background: @mint; }
+button#selected label, button#primary label { color: @ink; font-weight: bold; }
+button#primary:hover { background: mix(@mint, @fg, 0.28); }
+button#tile { background: @layer; border:1px solid @edge; padding:9px 12px; }
+button#mini { padding: 3px 6px; }
+#top button { padding: 2px 6px; min-width: 12px; min-height: 21px; }
+#top button label { font-size: 12px; font-family:"JetBrainsMono Nerd Font"; }
+#top button#brand label, #brand label, label#mint, #active label { color: @mint; font-weight: bold; }
+#top button#brand label { font-size: 13px; letter-spacing: 1.5px; }
+#top button#idle label, label#sub { color: @sub; font-size: 12px; }
+#top button#occupied label {color:@fg; font-weight:bold;}
+label#title { font-size: 21px; font-weight: 700; }
+label#headline { font-size: 16px; font-weight: 700; }
+label#tag { color: @mint; font-family: "JetBrainsMono Nerd Font"; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
+label#micro { color:@sub; font-size: 11px; font-family:"JetBrainsMono Nerd Font"; }
+label#bad, #danger label { color:#ff967f; }
+label#large { font-family:"JetBrainsMono Nerd Font"; color:@mint; font-size:17px; }
+entry { color: @fg; background: @floor; border: 1px solid @edge; border-radius: 8px;
+ padding: 8px 12px; box-shadow: none; caret-color: @mint; min-height:24px; }
+entry:focus { border-color: @mint; }
+selection { color: @ink; background: @mint; }
+progressbar, progressbar trough { min-width:68px; }
+progressbar trough, progressbar progress { min-height:5px; border-radius:3px; border:none; background:@sel; }
+progressbar progress { background: @mint; }
+button#shortcut { padding: 9px 10px; border:1px solid transparent; }
+button#shortcut:hover { background:alpha(#0a271f, .86); border-color:#397e65; }
+#shortcut label { color:#f0fff8; font-size:12px; text-shadow:0 1px 3px #001512; font-weight:600; }
+#shortcut label#icon { font-family:"JetBrainsMono Nerd Font"; font-size:22px; min-width:28px; min-height:28px; color:#89ffcc; background:#0b241e;
+ border:1px solid #37775d; border-radius:10px; padding:7px; }
+separator { background:@edge; min-height:1px; min-width:1px; }
+scrolledwindow, viewport, list, row { background: transparent; border:none; }
+row:selected, row:hover { background:@sel; border-radius:7px; }
+scrollbar, scrollbar trough { background: transparent; border: none; }
+scrollbar slider { background: @edge; min-width:4px; border-radius:3px; }
+tooltip {background:@bg; border:1px solid @edge; border-radius:6px; }
+/* Desktop layers. Only an explicit selection adds a backing to a file. */
+box#top { padding:2px 6px; background:alpha(@floor,.93); border-bottom:0; min-height:22px; }
+#top button,#clock { padding:0 3px; border:none; min-width:16px; min-height:20px; border-radius:5px; }
+#top button label,#top button#brand label,button#clock label { font-size:12px; font-family:"Noto Sans","JetBrainsMono Nerd Font"; font-weight:normal; letter-spacing:0; }
+#top button#brand label {color:@mint;}
+#top button#idle,#top button#occupied,#top button#selected { border-radius:11px; min-width:18px; min-height:18px; padding:0; border:1px solid alpha(@mint,.20); background:alpha(@mint,.08); }
+#top button#selected {background:@mint; border-color:@mint;}
+#top button#idle:hover,#top button#occupied:hover {background:alpha(@mint,.26);}
+#top button#selected label,#top button#idle label,#top button#occupied label { font-size:10px; font-weight:bold; font-family:"Noto Sans"; }
+#top button#pin {min-width:18px; padding:0 4px; }
+#pins {margin-left:7px;}
+#file,#chosenfile { padding:2px 0 0 0; border-radius:5px; background:transparent; }
+#file:hover { background:alpha(@mint,.12); }
+#chosenfile { background:alpha(@mint,.23); }
+#filename { color:#ffffff; font-size:10.4px; font-weight:normal; text-shadow:0 1px 3px #001510,1px 0 2px #001510; }
+#finds {background:alpha(#071b15,.91); border:1px solid #3e6e5d; border-radius:19px; padding:10px 12px;}
+#findtitle { color:#d5f1e4; font-weight:500; font-size:14px; }
+#findempty { color:#afcabf; font-size:13px; font-weight:500; }
+#findnote { color:#92ac9f; font-size:10.5px; }
+#desk { background:alpha(#041811,.96); border-radius:18px 18px 0 0; box-shadow:inset 0 0 0 1px #1b5a48; }
+#monitor { background:#030e0b; padding:9px; }
+#monitortitle {color:#689884;font-size:10.5px;}
+#monitorbody {color:#d5eeea;font-size:11.5px;}
+button#monitorbtn {border:1px solid #1b5a48;border-radius:1px;padding:2px 6px;min-height:14px;background:#103024;}
+button#monitorbtn:hover {background:#205942;}
+button#monitorbtn label {color:#cae8dc;font-size:10px;}
+#letter { color:#e2fff0; caret-color:#80f9bc; background:#030e0b; border:1px solid #1b5a48; border-radius:1px;
+ padding:0 6px; min-height:18px; font-size:11px; }
+#letter:focus {border:1px solid #69edac;}
+#letter image { color:#6ba78d; }
+#letter placeholder {color:#5f9a82;}
+#gauges { padding:3px 6px; background:#030e0b; border:1px solid #1b5a48;}
+#sensor {color:#75ab93;font-size:10.5px;}
+#heat,#sensorvalue {color:#82d8ac;font-size:10.5px;font-weight:600;}
+#lit,#unlit { min-width:3px; min-height:3px; background:#12342a; }
+#lit {background:#307c5f;}
+menu {background:@bg; border:1px solid @edge; padding:5px; }
+menuitem { padding:6px 12px; }
+menuitem:hover {background:@sel;}
+

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=tropoklad XDG_SESSION_TYPE=wayland
+export XDG_DATA_DIRS=/usr/local/share:/usr/share
+export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME=gtk3
+export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland,x11
+export TERMINAL=foot BROWSER=firefox EDITOR=nvim
+export PATH="$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin"
+cd "$HOME"
+mkdir -p .config/tropoklad/sway.d .local/state/tropoklad
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then exit 1;fi
+if [[ -d /sys/class/dmi/id && -r /sys/class/dmi/id/sys_vendor ]] && grep -iqE 'QEMU|Bochs|innotek|VMware' /sys/class/dmi/id/sys_vendor; then
+    export WLR_RENDERER=pixman
+fi
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus;fi
+exec sway --unsupported-gpu -c /etc/tropoklad/sway.conf >.local/state/tropoklad/sway.log 2>&1
+

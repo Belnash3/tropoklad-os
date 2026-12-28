@@ -1,0 +1,5 @@
+window {background:transparent;font-family:"Noto Sans"; color:#e4ffef; }
+box#body { background:#061913; padding:24px; border-radius:15px; border: 1px solid #3a7157; }
+entry {background:#0d261d; color:#e5fff2; padding:7px; border:1px solid #428264; border-radius:6px; }
+button {background:#73e8b3; color:#061914; border:0; border-radius:6px; padding:6px 12px; }
+

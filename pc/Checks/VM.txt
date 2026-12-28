@@ -1,0 +1,53 @@
+@@START
+@@UEFI
+@@TARGET /dev/vdb
+@@FIXTURE_READY
+@@CHECK
+@@INSTALLING
+@@REJECTED_MISMATCHES
+  В меню добавлены Windows Boot Manager
+/dev/vdb2: OK
+/dev/vdb3: OK
+/tmp/win/EFI/Microsoft/Boot/bootmgfw.efi: OK
+/tmp/win/EFI/Boot/bootx64.efi: OK
+@@PRESERVED_NTFS_EFI_GPT
+menuentry 'Windows Boot Manager' {
+@@INSTALL_OK
+@@END
+@@START
+@@UEFI
+@@INSTALLED
+@@KEYRING success ready
+@@ROOT L btrfs
+@@TROPO 1000
+@@SSH ready
+@@SNAPPER ready
+@@SERVICES
+0 loaded units listed.
+link 200
+@@INSTALLED_BOOT_OK
+@@END
+@@START
+@@BIOS
+@@TARGET /dev/vdb
+@@CHECK
+@@INSTALLING
+@@REJECTED_MISMATCHES
+@@INSTALL_OK
+@@END
+@@START
+@@BIOS
+@@INSTALLED
+@@HEADLESS
+@@KEYRING success ready
+@@ROOT L btrfs
+@@TROPO 1000
+@@SSH ready
+@@SNAPPER ready
+@@SERVICES
+0 loaded units listed.
+link 200
+["HEADLESS-1",true,{"x":0,"y":0,"width":1600,"height":900}]
+@@INSTALLED_BOOT_OK
+@@END
+@@CHAIN_ORIGINAL_OK

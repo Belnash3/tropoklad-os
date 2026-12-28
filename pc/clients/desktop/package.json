@@ -1,0 +1,8 @@
+{
+  "name":"tropo-link",
+  "version":"0.5.0",
+  "productName":"Tropo Link",
+  "description":"Tropo Link для рабочего стола Тропоклад OS",
+  "main":"main.cjs",
+  "private":true
+}

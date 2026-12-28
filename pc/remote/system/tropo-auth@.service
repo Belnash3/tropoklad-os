@@ -1,0 +1,18 @@
+[Unit]
+Description=Tropo Link • проверка входа PAM
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I /usr/lib/tropoklad/auth.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=25
+UMask=0077
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+

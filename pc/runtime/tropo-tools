@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+cmd=$1
+stamp=$(date +%Y%m%d-%H%M%S)
+state="$XDG_RUNTIME_DIR/tropoklad-record"
+case "$cmd" in
+lock) exec swaylock -f -c 061912 --indicator-radius 76 --ring-color 56e5b2 --inside-color 0c281e --key-hl-color e2fff4 --text-color e2fff4 --show-failed-attempts --ignore-empty-password ;;
+clipboard)
+    mkdir -p ~/.config/tropoklad
+    if [[ ! -e ~/.config/tropoklad/clipboard ]]; then
+        touch ~/.config/tropoklad/clipboard
+        notify-send "Буфер включён" "Будут сохранены следующие копии текста. Отключение в настройках."
+        exec wl-paste --type text --watch cliphist store
+    fi
+    cliphist list | fuzzel --dmenu --prompt 'Вставить  ' | cliphist decode | wl-copy
+    exec wtype -s 100 -M ctrl -k v -m ctrl -s 80 ;;
+clear-clipboard)
+    rm -f ~/.config/tropoklad/clipboard
+    pkill -u "$UID" -f '^wl-paste --type text --watch cliphist store$' || :
+    cliphist wipe
+    notify-send "История буфера отключена" ;;
+screenshot|region|ocr)
+    geo=()
+    if [[ "$cmd" != screenshot ]];then region=$(slurp) || exit 0;geo=(-g "$region");fi
+    if [[ "$cmd" == ocr ]]; then
+        grim "${geo[@]}" - | tesseract stdin stdout -l rus+eng | wl-copy
+        notify-send 'Текст скопирован'
+    else
+        pics="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")"
+        mkdir -p "$pics"
+        png="$pics/Тропоклад-$stamp.png"
+        grim "${geo[@]}" - | tee "$png" | wl-copy --type image/png
+        notify-send 'Снимок в буфере обмена' "$png"
+    fi ;;
+record)
+    if [[ -s "$state" ]]; then
+        read -r pid <"$state"
+        if [[ $(cat "/proc/$pid/comm" 2>/dev/null) == wf-recorder ]];then kill -INT "$pid";exit 0;fi
+        rm -f "$state"
+    fi
+    dir="$(xdg-user-dir VIDEOS 2>/dev/null || echo "$HOME/Videos")"
+    mkdir -p "$dir"
+    trap 'rm -f "$state"' EXIT
+    wf-recorder -f "$dir/Тропоклад-$stamp.mp4" -c libx264 -p preset=ultrafast &
+    echo "$!" >"$state"
+    notify-send 'Запись экрана' 'Ctrl + Print Screen для завершения'
+    wait "$!" || :
+    notify-send 'Запись завершена' "$dir" ;;
+louder) wpctl set-volume -l 1.25 @DEFAULT_AUDIO_SINK@ 5%+ ;;
+softer) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+mic) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
+night) if ! pkill -x -u "$UID" wlsunset;then exec wlsunset -t 3800 -T 3801 -s 00:01 -S 00:00;fi ;;
+*) exit 2 ;;
+esac
+

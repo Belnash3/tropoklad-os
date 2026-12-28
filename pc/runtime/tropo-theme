@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -I
+"""Render one Omarchy palette into the user's native terminal, launcher and desktop."""
+from pathlib import Path
+import re, subprocess, sys, tomllib, os
+base = Path("/usr/share/tropoklad/themes")
+home = Path.home()
+cfg = home/".config/tropoklad"
+cfg.mkdir(exist_ok=True, parents=True)
+setting = cfg/"theme"
+name = sys.argv[1] if len(sys.argv)>1 else (setting.read_text().strip() if setting.exists() else "tropoklad")
+if not re.fullmatch(r"[a-z0-9._-]{1,60}", name) or name in (".","..") or not (base/name/"colors.toml").is_file():
+    sys.exit("Неизвестная палитра")
+c = tomllib.loads((base/name/"colors.toml").read_text())
+def color(key, default="foreground"):
+    v = c.get(key,c[default])
+    assert re.fullmatch("#[0-9a-fA-F]{6}",v)
+    return v
+bg,fg,ac,hi = [color(k) for k in ("background","foreground","accent","selection")]
+folder = home/".local/state/omarchy/current/theme"
+folder.mkdir(parents=True,exist_ok=True)
+foot = "[colors-dark]\nbackground="+bg[1:]+"\nforeground="+fg[1:]+"\nselection-background="+hi[1:]+"\nselection-foreground="+fg[1:]+"\n"
+for kind in ("regular","bright"):
+    for n,key in enumerate(("dark_background","red","green","yellow","blue","magenta","cyan","foreground")):
+        val = color(("bright_" if kind=="bright" else "")+key,key if key in c else "foreground")
+        if n==0 and kind=="bright": val = color("dark_foreground")
+        foot += f"{kind}{n}={val[1:]}\n"
+(folder/"foot.ini").write_text(foot)
+launcher = home/".config/fuzzel"
+launcher.mkdir(parents=True, exist_ok=True)
+(launcher/"fuzzel.ini").write_text("[main]\nfont=JetBrainsMono Nerd Font:size=11\nwidth=42\nlines=10\n"
+    f"[colors]\nbackground={bg[1:]}ff\ntext={fg[1:]}ff\nmatch={ac[1:]}ff\nselection={hi[1:]}ff\n"
+    f"selection-text={fg[1:]}ff\nselection-match={ac[1:]}ff\nborder={ac[1:]}ff\n[border]\nwidth=2\nradius=8\n")
+setting.write_text(name)
+(cfg/"colors.toml").write_text((base/name/"colors.toml").read_text())
+if os.environ.get("SWAYSOCK"):
+    subprocess.run(["swaymsg","-q",f"client.focused {ac} {hi} {fg} {ac} {ac}; client.unfocused {hi} {bg} {fg} {hi} {hi}"])
+    if len(sys.argv)>1:
+        subprocess.run(["tropo-desk", "palette"])
+

@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+mkdir -p "$HOME/.config/tropoklad"
+provider="$HOME/.config/tropoklad/provider"
+case "$1" in
+undo)
+    tropo changes
+    read -rp 'Номер изменения для отмены (Enter — выход)  ' change
+    [[ "$change" =~ ^[1-9][0-9]{0,8}$ ]] || exit 0
+    gum confirm "Отменить изменение №$change?" && sudo tropo undo "$change" ;;
+key)
+    sudo tropo keys add
+    gum confirm "Разрешить Тропо отправлять вопросы выбранному провайдеру?" || exit 0
+    sudo tropo gate on
+    echo external >"$provider" ;;
+model)
+    tropo pc
+    echo 'Установка Ollama и весов потребует сети и свободного места на диске.'
+    gum confirm "Обновить Arch, установить и включить Ollama для Тропо?" || exit 0
+    if ! command -v ollama >/dev/null || ! systemctl is-active --quiet ollama.service; then
+        sudo /usr/lib/tropoklad/package --model ollama
+    fi
+    sudo tropo model auto
+    if ollama list | tail -n +2 | grep -q '[a-zA-Z]';then
+        echo local >"$provider"
+        echo 'Выбран локальный режим.'
+    fi ;;
+provider)
+    choice=$(gum choose 'Офлайн-команды' 'Локальная модель' 'Внешний API')
+    case "$choice" in
+        'Офлайн-команды') echo offline >"$provider" ;;
+        'Локальная модель') command -v ollama >/dev/null || { echo 'Сначала установите локальную модель.'; exit 1; }; echo local >"$provider" ;;
+        'Внешний API') sudo tropo gate on; echo external >"$provider" ;;
+    esac
+    echo "Готово. $choice" ;;
+packages)
+    which=$(pacman -Slq | sort -u | fzf --prompt='Пакет  ') || exit 0
+    [[ $which =~ ^[a-zA-Z0-9@._+-]+$ ]] || exit 1
+    pacman -Si -- "$which"
+    gum confirm "Установить $which с обновлением системы?" && sudo /usr/lib/tropoklad/package "$which" ;;
+update)
+    sudo tropo update ;;
+*) exit 2 ;;
+esac
+

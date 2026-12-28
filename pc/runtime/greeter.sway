@@ -1,0 +1,7 @@
+output * bg /usr/share/wallpapers/TropokladGory/contents/images/3840x2160.png fill
+input type:keyboard {
+  xkb_layout us,ru,ua
+  xkb_options grp:alt_shift_toggle
+}
+exec "gtkgreet -l -c /usr/bin/tropo-session -s /etc/tropoklad/greeter.css; swaymsg exit"
+

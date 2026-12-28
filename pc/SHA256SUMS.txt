@@ -1,0 +1,6 @@
+a8de64c37d2ea882ba9f8a8a0351190697a191056b875c77d4bef84b57ccf6f8  Tropo-Link-0.5.0-Android.apk
+bd49f6c0f385132b1a52df6bbb6f9b09c2c84369134bff7a07b0bdc341a51c81  Tropo-Link-0.5.0-Linux-x64.zip
+c31c4e025e5c80ca46fe24fc53c520f0207a30eb7f30efebe94c6bfeb1b06d9e  Tropo-Link-0.5.0-Windows-x64.zip
+851b06f61fe899cea26491f7deab114ce62f3f525ac497435d611325f9221693  Tropoklad-Desktop-0.5.0-x86_64.iso
+7a6ca93df79fca0014572cb5bf5772dd581d7ce2d23c9a4192ef1f287d439932  Tropoklad-PC-0.5.0-source.tar.gz
+8690703c6a1443acc2ced142aa2f743956ee3955f20a0ffe09bf65b94e01649d  Tropoklad-Server-0.5.0-x86_64.iso

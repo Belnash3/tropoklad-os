@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Информация о системе
+Exec=tropo-desk system
+Icon=hwinfo
+Categories=System;
+

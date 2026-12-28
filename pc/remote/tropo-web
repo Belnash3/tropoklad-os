@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+state=/var/lib/tropo-link
+case "${1:-}" in
+init)
+    [[ $EUID -eq 0 ]] || exit 1
+    umask 077
+    install -d -m755 "$state"
+    if [[ ! -s "$state/cert.pem" || ! -s "$state/key.pem" ]] || ! openssl x509 -in "$state/cert.pem" -noout -checkend 86400 >/dev/null;then
+        san=DNS:tropoklad.local,DNS:tropoklad,DNS:localhost,IP:127.0.0.1
+        for ip in $(ip -4 -o a show scope global|awk '{print $4}'|cut -d/ -f1);do san="$san,IP:$ip";done
+        openssl req -x509 -nodes -days 825 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+            -subj '/CN=tropoklad.local/O=Tropoklad OS' -addext "subjectAltName=$san" \
+            -addext "extendedKeyUsage=serverAuth" -keyout "$state/key.new" -out "$state/cert.new"
+        mv "$state/key.new" "$state/key.pem"
+        mv "$state/cert.new" "$state/cert.pem"
+    fi
+    openssl x509 -in "$state/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 >"$state/fingerprint"
+    chmod 600 "$state/key.pem"
+    chmod 644 "$state/cert.pem" "$state/fingerprint"
+    ;;
+serve) exec /usr/bin/python3 -I /usr/lib/tropoklad/server.py ;;
+start|restart|stop) exec sudo systemctl "$1" tropo-web.service ;;
+""|status)
+    if ! systemctl is-active --quiet tropo-web;then
+        [[ "${1:-}" == status ]] || sudo systemctl start tropo-web
+    fi
+    echo "Tropo Link  ·  $(systemctl is-active tropo-web)"
+    echo 'https://tropoklad.local:8443'
+    ip -4 -o a show scope global|awk '{print $4}'|cut -d/ -f1 |while read -r ip;do echo "https://$ip:8443";done
+    if [[ -r "$state/fingerprint" ]];then echo "SHA-256  $(cat "$state/fingerprint")";fi
+    ;;
+*) echo 'tropo-web [status|start|restart|stop]';exit 2 ;;
+esac
+

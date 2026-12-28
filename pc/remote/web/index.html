@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#071913">
+<title>Tropo Link • Тропоклад</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/link.css">
+<script type="module" src="/link.js"></script>
+</head>
+<body>
+<main id="account">
+ <div class="brand"><img src="/mark.svg" width="31" height="31" alt=""> <b>ТРОПОКЛАД</b><span>/</span> Tropo Link</div>
+ <div class="mast">
+  <article>
+   <div class="art"><i></i><i></i><i></i><div class="sun"></div><div class="hill far"></div><div class="hill"></div></div>
+   <div class="story">
+    <small>ТРОПОКЛАД OS &ensp; / &ensp; PC</small>
+    <h1>Ваш рабочий стол<br>по локальной сети</h1>
+    <p>Окна, приложения и звук с вашего компьютера. Микрофон можно подключить отдельно во время сеанса.</p>
+   </div>
+  </article>
+  <form id="login">
+   <small id="server"></small>
+   <h2 id="heading">Вход в систему</h2>
+   <label>Пользователь<input id="user" autocomplete="username" value="tropo" required autocapitalize="none" spellcheck="false"></label>
+   <label>Пароль<input id="pass" autocomplete="current-password" type="password" maxlength="192" required></label>
+   <div id="change" hidden>
+    <label>Новый пароль<input id="new" autocomplete="new-password" type="password" maxlength="96" minlength="12" placeholder="Не меньше 12 символов"></label>
+    <label>Подтверждение<input id="again" autocomplete="new-password" type="password" maxlength="96" minlength="12"></label>
+   </div>
+   <p role="status" id="notice"></p>
+   <button id="submit" disabled class="primary">Подключиться <span>→</span></button>
+   <p class="note">При первом подключении сверьте отпечаток сертификата с тем, который показывает <code>tropo-web</code> на сервере.</p>
+  </form>
+ </div>
+ <footer><span><i class="dot"></i> Локальная сеть</span><span>HTTPS &nbsp;·&nbsp; Tropo Link 0.5</span></footer>
+</main>
+<main id="session" hidden>
+ <div id="screen"></div>
+ <div id="shade"><div class="busy"></div><div id="event">Открываем рабочий стол…</div>
+  <button id="retry" hidden>Повторить</button><button id="leave">Выйти</button></div>
+ <div id="bar" hidden>
+  <img src="/mark.svg" width="24" height="24" alt="">
+  <span id="host"></span>
+  <button id="sound" title="Получать звук с сервера">Звук</button>
+  <button id="mic" title="Передавать микрофон в приложения сервера">Микрофон</button>
+  <button id="keys" title="Клавиши и сочетания">Клавиши</button>
+  <button id="full" title="Захват клавиш в полном экране">Во весь экран</button>
+  <button id="more" title="Качество, обмен и звук" aria-label="Настройки">•••</button>
+  <button id="exit" class="red">Выйти</button>
+  <button id="hide" title="Свернуть панель">⌃</button>
+ </div>
+ <button id="reveal" hidden aria-label="Развернуть панель">⌄</button>
+ <div id="tags" hidden></div>
+ <aside id="tools" hidden>
+  <div class="head"><b>Параметры сеанса</b><button data-close>×</button></div>
+  <label>Качество изображения
+   <select id="quality"><option value="4">Экономия трафика</option><option value="7" selected>Сбалансированное</option><option value="9">Высокое</option></select>
+  </label>
+  <label><input id="natural" type="checkbox"> Показать в масштабе 1:1</label>
+  <button id="share">Передать звук вкладки на сервер</button>
+  <p>В окне выбора вкладки включите передачу звука. Изображение вкладки на сервер не передаётся.</p>
+  <label>Текст между устройствами<textarea id="clip" rows="3" placeholder="Вставьте текст для удалённого буфера"></textarea></label>
+  <div class="row"><button id="send">На сервер</button><button id="receive">Скопировать сюда</button></div>
+  <p id="stat"></p>
+  <p>Ctrl + Alt + Shift + Q освобождает клавиши и выводит из полного экрана. На телефоне нажмите «Назад».</p>
+ </aside>
+ <aside id="keyboard" hidden>
+  <div class="head"><b>Клавиатура</b><button data-close>×</button></div>
+  <div class="row"><button id="osk">Ввести текст</button><button id="atab">Alt + Tab</button><button id="cad">Ctrl + Alt + Del</button><button id="launcher">Меню ОС</button></div>
+  <div id="pads"></div>
+  <form id="textform" hidden><input id="typed" autocomplete="off" placeholder="Текст на удалённом ПК" autocorrect="off"><button>Вставить</button></form>
+ </aside>
+ <div id="toast" role="status" hidden></div>
+</main>
+</body></html>

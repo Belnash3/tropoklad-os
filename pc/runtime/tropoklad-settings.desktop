@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Настройки Тропоклада
+Icon=preferences-system
+Exec=tropo-desk settings
+Categories=Settings;System;
+

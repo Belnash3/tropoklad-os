@@ -1,0 +1,17 @@
+#!/bin/bash
+# This service only runs a private, headless Sway instance. No inherited display or desktop bus.
+set -euo pipefail
+umask 077
+dir=${RUNTIME_DIRECTORY:?}
+if [[ ${1:-} == inside ]]; then
+    [[ $XDG_RUNTIME_DIR == "$dir" && $WAYLAND_DISPLAY =~ ^wayland-[0-9]+$ ]]
+    [[ -S "$dir/$WAYLAND_DISPLAY" && -S "$SWAYSOCK" && $SWAYSOCK == "$dir"/sway-ipc.*.sock ]]
+    printf '%s\n%s\n%s\n' "$DBUS_SESSION_BUS_ADDRESS" "$WAYLAND_DISPLAY" "$SWAYSOCK" > "$dir/session.tmp"
+    mv "$dir/session.tmp" "$dir/session"
+    exit 0
+fi
+[[ "$dir" == "$XDG_RUNTIME_DIR/tropo-desk" && -d $dir && ! -L $dir ]]
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK DBUS_SESSION_BUS_ADDRESS DBUS_STARTER_ADDRESS
+export XDG_RUNTIME_DIR="$dir" XDG_CONFIG_HOME="$dir" XDG_CURRENT_DESKTOP=sway
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1
+exec dbus-run-session -- sway -c /etc/tropoklad/trial.sway

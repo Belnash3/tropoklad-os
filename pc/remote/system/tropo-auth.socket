@@ -1,0 +1,11 @@
+[Unit]
+Description=Tropo Link • проверка системной учётной записи по локальному сокету
+[Socket]
+ListenStream=/run/tropo-auth.sock
+SocketUser=root
+SocketGroup=tropo
+SocketMode=0660
+Accept=yes
+MaxConnections=6
+TriggerLimitIntervalSec=0
+

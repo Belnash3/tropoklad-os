@@ -1,0 +1,10 @@
+[Unit]
+Description=Тропоклад • рабочий стол, панель и Тропо
+PartOf=graphical-session.target
+StartLimitBurst=5
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/lib/tropoklad/shell.py
+Restart=on-failure
+RestartSec=1
+

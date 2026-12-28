@@ -1,0 +1,33 @@
+[Unit]
+Description=Tropo Link • HTTPS, экран, звук и микрофон
+Requires=tropo-auth.socket tropo-certificate.service
+After=tropo-auth.socket tropo-certificate.service network.target
+[Service]
+Type=simple
+User=tropo
+Group=tropo
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
+LoadCredential=key.pem:/var/lib/tropo-link/key.pem
+ExecStart=/usr/bin/tropo-web serve
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RuntimeDirectory=tropo-link
+RuntimeDirectoryMode=0700
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryMax=380M
+TasksMax=80
+[Install]
+WantedBy=multi-user.target
+

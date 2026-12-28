@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tropo Link
+Comment=Сеть и удалённый рабочий стол
+Icon=network-workgroup
+Exec=tropo-desk link
+Categories=Network;
+

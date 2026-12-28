@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Установить систему
+Exec=foot -T "Тропоклад • Установка" tropo-install-desktop
+Icon=system-software-install
+Categories=System;
+

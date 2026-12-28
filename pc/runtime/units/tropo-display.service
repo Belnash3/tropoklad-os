@@ -1,0 +1,10 @@
+[Unit]
+Description=Тропоклад • локальный транспорт экрана
+PartOf=graphical-session.target
+[Service]
+UMask=0077
+ExecStartPre=/usr/bin/rm -f %t/tropo-vnc.sock
+ExecStart=/usr/bin/wayvnc -f 45 -n Tropoklad unix:%t/tropo-vnc.sock
+Restart=on-failure
+RestartSec=2
+

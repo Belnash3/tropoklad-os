@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Тропоклад
+DesktopNames=sway
+Exec=tropo-session
+

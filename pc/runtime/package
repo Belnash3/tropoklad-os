@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+"""Explicit UI transactions. No new Polkit or sudo rules."""
+import os
+from pathlib import Path
+import re
+import sys
+sys.path.insert(0,"/usr/lib/tropo/app")
+from tropo import engine
+from tropo.base import TropoError
+
+def main(package, enable_model):
+    if os.getuid()!=0 or not re.fullmatch(r"[a-z0-9@_+.][a-z0-9@_+.-]{0,126}",package):
+        raise SystemExit(2)
+    if Path("/run/archiso").is_dir():
+        raise SystemExit("Для установки с возможностью отката загрузитесь с установленного диска.")
+    steps=[("update_system",{}),("install_package",{"package":package})]
+    if enable_model:
+        if package!="ollama":raise SystemExit(2)
+        steps.append(("enable_unit",{"unit":"ollama.service"}))
+    try:
+        done=engine.apply(steps,"Обновить Arch и установить "+package,"По запросу в меню","человек")
+    except (TropoError,OSError) as exc:
+        raise SystemExit(str(exc))
+    if not done.ok:
+        raise SystemExit(done.text)
+    print(f"Установлено. Для отката — sudo tropo undo {done.id}")
+
+if __name__=="__main__":
+    if len(sys.argv)==2:main(sys.argv[1],False)
+    elif sys.argv[1:]==["--model","ollama"]:main("ollama",True)
+    else:raise SystemExit(2)

@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="os.tropoklad.link" android:versionCode="500" android:versionName="0.5.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <application android:label="Tropo Link" android:theme="@android:style/Theme.Material.NoActionBar"
+      android:icon="@drawable/launcher" android:allowBackup="false" android:networkSecurityConfig="@xml/network"
+      android:hardwareAccelerated="true" android:supportsRtl="true">
+        <activity android:name=".LinkActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|keyboard" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+              <action android:name="android.intent.action.MAIN"/>
+              <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

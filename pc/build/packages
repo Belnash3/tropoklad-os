@@ -1,0 +1,17 @@
+# Полный базовый набор PC
+base linux linux-firmware intel-ucode amd-ucode sof-firmware btrfs-progs dosfstools grub efibootmgr grub-btrfs inotify-tools snapper snap-pac pacman-contrib archlinux-keyring arch-install-scripts gptfdisk parted rsync squashfs-tools zram-generator
+archlinux-appstream-data bubblewrap at-spi2-core python-pillow python-gobject python-aiohttp python-pam
+sway swaybg greetd wpa_supplicant swaync swayidle swaylock wayvnc wayland xorg-xwayland wl-clipboard cliphist wtype wlr-randr wlsunset
+gtk3 gtk-layer-shell adwaita-icon-theme hicolor-icon-theme polkit polkit-gnome xdg-desktop-portal-gtk xdg-desktop-portal-wlr xdg-user-dirs
+networkmanager network-manager-applet nm-connection-editor avahi nss-mdns openssh bluez bluez-utils blueman power-profiles-daemon iwd upower libnotify mako waybar fuzzel
+pipewire pipewire-alsa pipewire-audio pipewire-pulse wireplumber pavucontrol playerctl libpulse alsa-utils
+foot thunar thunar-archive-plugin tumbler gvfs file-roller mousepad firefox firefox-i18n-ru mpv imv galculator evince gnome-keyring
+grim slurp wf-recorder tesseract tesseract-data-eng tesseract-data-rus satty
+noto-fonts noto-fonts-emoji ttf-jetbrains-mono-nerd ttf-dejavu otf-font-awesome terminus-font
+sudo bash-completion nano jq git base-devel tmux neovim ntfs-3g gvfs-mtp exfatprogs gvfs-smb
+# Тропоклад — мост к окнам Тропо, оформление Qt и инструменты
+qt6-declarative qt6-wayland qt6-svg kirigami plasma5support qqc2-desktop-style
+# Команды и приложения Omarchy
+rtkit greetd-gtkgreet python-pywayland ttf-liberation ntfsprogs
+bat brightnessctl btop ddcutil eza fastfetch fd ffmpeg ffmpegthumbnailer fzf gum imagemagick lazygit less man-db neovim plocate ripgrep rsync starship tree unzip uv whois wget zoxide zbar
+
