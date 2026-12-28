@@ -28,6 +28,7 @@ def accept(key):
 @cache
 def vocabulary():
     text = ' '.join(p for row in catalog().values() for p in row['examples'])
+    text += ' ' + ' '.join(matrix()[0]) + ' ' + ' '.join(matrix()[1])
     return set(re.findall('[а-я]+', text.lower().replace('ё', 'е'))) | set(' '.join(catalog('subjects.json')).split())
 
 
@@ -64,19 +65,48 @@ def index():
 MORE = re.compile(r'\b(?:потом|затем|заодно|а еще)\b|\bи (?!(?:все )?(?:тайм|напом|отсчет))\w+|[,;] *(?:открой|включи|проверь) ')
 DENY = re.compile(r'\b(?:не|ни|если|вчера|у меня игра|вроде|походу|или|уже|тоже|только|некоторые|был[аио]?|вернулся|зависла)\b')
 COMMAND = r'\b(?:открой|включи|выключи|поставь|сделай|проверь|покажи|удали|отмени|верни|перейди|дай|запусти|сними)\b'
-MODE = r'(?:мут|(?:режим )?без звука(?: режим)?|беззвучный(?: режим)?)'
-ON = r'включи(?:ть)?|вруби(?:ть)?|поставь|поставить'
-OFF = r'убери|убрать|выключи(?:ть)?|отключи(?:ть)?|сними|снять'
-SWITCH = re.compile(rf'\b(?:(?:{ON}|{OFF}) (?:мне )?(?:на )?{MODE}|{MODE} (?:{ON}|{OFF}))\b')
 CANCEL = re.compile(r'\b(?:отмени|сними|убери|удали|сотри|сбрось|очисти|отключи|выключи|обнули|останови|отменяй|снеси|погаси)\b')
 ALL = re.compile(r'\b(?:все|весь (?:мой )?список)\b')
 PLURAL = re.compile(r'\b(?:напоминания|напоминаний|напоминалки|напоминалок|таймеры|таймеров|отсчеты|отсчетов)\b')
 REMAINDER = re.compile(rf'{CANCEL.pattern}|{PLURAL.pattern}|все|весь|список|из|и|с|мне|мои|мой|моих|разом|сразу|полностью')
 
 
+@cache
+def matrix():
+    data = catalog('pairs.json')
+    verbs = {v: i for i, group in enumerate(data['verbs']) for v in group.split()}
+    rows = {}
+    for names, row in data['rows'].items():
+        cells = row.split()
+        for name in names.split('|'):
+            for item in data['media'].split() if '#' in name else ('',):
+                rows[name.replace('#', item)] = cells
+    return verbs, rows, set(data['skip'].split())
+
+
+def pair(low, exact=True):
+    # Пустой список запрещает догадку по похожести. None оставляет слово другим правилам.
+    if not re.fullmatch('[а-я ,!«»-]{1,110}', low):
+        return None
+    verbs, rows, skip = matrix()
+    core = [w for w in words(low) if w not in skip]
+    actions = [verbs[w] for w in core if w in verbs]
+    if len(actions) != 1:
+        return None
+    row = rows.get(' '.join(w for w in core if w not in verbs))
+    if not row:
+        return None
+    cell = row[actions[0]]
+    if cell == '-':
+        return []
+    said = [w for w in re.findall('[а-я]+', low) if w not in skip]        # опечатку переспрашиваем
+    direct = exact and said == core and (core[0] in verbs or core[-1] in verbs)
+    if not direct or cell.startswith('?'):
+        return [('confirm', {'key': cell.lstrip('?')})]
+    return [tuple(catalog()[cell]['call'])]
+
+
 def parse(low):
-    if m := SWITCH.fullmatch(low):
-        return [('volume', {'mute': bool(re.search(ON, m[0]))})]
     if re.fullmatch(r'(?:звук|громкость) на половину', low):
         return [('volume', {'to': 50})]
     if m := re.fullmatch(r'(?:сделай )?(?:(?:по)?(громче|тише) на |(прибавь|убавь) (?:на )?)([0-9]{1,3}) ?%?', low):
@@ -103,8 +133,8 @@ def match(low, exact):
         if ALL.search(low) and all(REMAINDER.fullmatch(w) for w in tokens):
             return [('confirm', {'key': 'reminders_cancel'})]
         return []
-    if m := SWITCH.fullmatch(' '.join(tokens)):
-        return [('confirm', {'key': 'mute' if re.search(ON, m[0]) else 'unmute'})]
+    if (answer := pair(low, exact)) is not None:
+        return answer
     request = set(tokens) - FILLERS
     if len(request) < 2:
         return []
@@ -112,10 +142,12 @@ def match(low, exact):
                     r'(?:рабочий стол|десктоп)(?: слева| перед этим)?', ' '.join(tokens)):
         side = 'previous' if tokens[-1] in ('слева', 'этим') else 'next'
         return [('confirm', {'key': 'desktop_' + side})]
+    # Для этих глаголов за пределами таблицы годится только полный пример.
+    paired = not request.isdisjoint(matrix()[0])
     scores = []
     for key, (known, samples) in index().items():
         if request not in samples:
-            if not request <= known:
+            if paired or not request <= known:
                 continue
             row = catalog()[key]
             groups = [tuple(row[field].split()) for field in ('roots', 'context') if field in row]

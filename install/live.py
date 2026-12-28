@@ -256,6 +256,18 @@ def active(device):
     return match[1] if match else None
 
 
+def address():
+    """Роутер выдаёт адрес не сразу: обычный dnsmasq сначала три секунды проверяет, свободен ли он."""
+    for attempt in range(40):
+        if run("ip", "route", "show", "default"):
+            return
+        if not attempt:
+            print("Жду адрес от роутера, это до 20 секунд.", flush=True)
+        time.sleep(0.5)
+    if not run("ip", "-6", "route", "show", "default"):
+        print("Роутер не дал адрес. Проверь, есть ли интернет на других устройствах, или подключи кабель.")
+
+
 def wifi():
     alternative = "Подключи кабель или раздай интернет с телефона по USB."
     devices = stations() or []
@@ -264,7 +276,7 @@ def wifi():
             print("Не нашёл Wi-Fi.", alternative)
         return
     if any(state == "connected" for _, state in devices):
-        return
+        return address()
     device = devices[0][0]
     run("iwctl", "station", device, "scan")
     for _ in range(10):
@@ -308,7 +320,7 @@ def wifi():
             print(trouble)
             continue
         print("Wi-Fi подключён.")
-        return
+        return address()
 
 
 def profile(name, kind, folder):

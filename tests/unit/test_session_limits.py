@@ -68,6 +68,22 @@ class Advice(unittest.TestCase):
         for text in ('echo "$(reboot)"', 'sh -c "$(date); reboot"', 'x=`reboot`', 'sudo bash <<EOF\nreboot\nEOF'):
             self.assertTrue(session.command(text), text)
 
+    def test_group_output(self):
+        job = "echo '@reboot systemctl restart dbus'"
+        for text in (f'(crontab -l; {job}) | crontab -', f'{{ crontab -l; {job}; }} | crontab -', '(echo reboot) >a; sh a',
+                     f'((crontab -l; {job}); echo) | crontab -', f'(crontab -l;\n{job}\n) | crontab -', '(date; echo reboot)|sh'):
+            self.assertTrue(session.command(text), text)
+        for text in ("(crontab -l; echo '@daily backup.sh') | crontab -", '(echo reboot); sh a', '(cd /tmp; ls) | less',
+                     '{ echo "нужен reboot"; date; } >> log.txt', 'f() { echo reboot; }; f', '(echo reboot) | tee note.txt'):
+            self.assertFalse(session.command(text), text)
+
+    def test_word_inside_a_name(self):
+        for text in ('curl -O https://example.com/reboot.html', 'npm install graceful-shutdown', 'virsh reboot vm1', 'adb reboot',
+                     'python3 ./shutdown_test.py', 'node reboot.js', 'tldr shutdown', 'pytest tests/test-reboot.py'):
+            self.assertFalse(session.command(text), text)
+        for text in ('wrap reboot', 'wrap "reboot"', "wrap 'sleep 5; shutdown now'", 'wrap /sbin/reboot', 'wrap systemctl halt'):
+            self.assertTrue(session.command(text), text)
+
     def test_slow_systemd_is_not_a_reason_to_refuse(self):
         with patch.object(session.time, 'monotonic', side_effect=range(1000)):
             self.assertFalse(session.command('systemctl restart cups; systemctl restart bluetooth'))

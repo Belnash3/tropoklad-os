@@ -9,7 +9,7 @@ abstract: >-
 type: software
 authors:
   - name: "Tropoklad"
-version: 0.1.1
+version: 0.1.2
 license: MIT
 repository-code: "https://github.com/tropoklad/tropoklad-os"
 url: "https://github.com/tropoklad/tropoklad-os"

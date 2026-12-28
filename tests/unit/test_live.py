@@ -111,14 +111,19 @@ class Live(unittest.TestCase):
         self.assertIn("ssid=" + "".join(f"{b};" for b in SSID.encode()), target.read_text())
         self.assertNotIn("test secret", self.out.getvalue())
 
+    routes, route6 = ("default via 192.168.1.1 dev wlan0",), ""
+
     def choose_wifi(self, answers, *passwords, listing="", active=""):
         """Выбор сети: что человек набрал, видна ли сеть и к какой подключились. Возвращает команды подключения."""
         self.commands.update({"iwctl station list": " wlan0 disconnected no", "iwctl station wlan0 scan": "",
                               "iwctl station wlan0 get-networks rssi-dbms": listing,
                               "iwctl station wlan0 show": f" Connected network {active}"})
         connects = []
+        routes = iter(self.routes)
 
         def fake(*args, **_):
+            if args[-3:] == ("route", "show", "default"):
+                return next(routes, "") if len(args) == 4 else self.route6
             if "connect" in args:
                 connects.append(args)
                 return None                    # iwd уже подключается сам и нашу команду отверг: это ещё не отказ
@@ -158,6 +163,29 @@ class Live(unittest.TestCase):
         self.choose_wifi(["1"], listing=" Cafe open -40", active="Cafe")
         self.assertEqual([p.name for p in self.root.iterdir()], ["efivars"])
         self.assertIn("Wi-Fi подключён", self.out.getvalue())
+
+    def test_waits_for_address(self):
+        asked = lambda: sum(call.args == ("ip", "route", "show", "default") for call in self.run_mock.call_args_list)  # noqa: E731
+        self.routes = [""] * 12 + ["default via 192.168.1.1 dev wlan0"]
+        self.choose_wifi(["1"], listing=" Cafe open -40", active="Cafe")
+        self.assertEqual(asked(), 13)
+        self.assertIn("Wi-Fi подключён.\nЖду адрес от роутера", self.out.getvalue())
+        self.assertNotIn("не дал адрес", self.out.getvalue())
+        self.routes = []
+        self.choose_wifi(["1"], listing=" Cafe open -40", active="Cafe")
+        self.assertEqual(asked(), 13 + 40)
+        self.assertIn("Роутер не дал адрес", self.out.getvalue())
+        self.out.truncate(self.out.seek(0))
+        self.route6 = "default via fe80::1 dev wlan0"
+        self.choose_wifi(["1"], listing=" Cafe open -40", active="Cafe")
+        self.assertNotIn("не дал адрес", self.out.getvalue())
+        # Второй запуск: Wi-Fi уже подключён, а адреса ещё нет.
+        self.commands["iwctl station list"] = " wlan0 connected no"
+        self.run_mock.side_effect = lambda *args, **_: next(late) if args[0] == "ip" else self.fake(*args)
+        late = iter(["", "", "default via 192.168.1.1 dev wlan0"])
+        with patch.object(live.time, "sleep"):
+            live.wifi()
+        self.assertEqual(list(late), [])
 
     def test_hidden_wifi(self):
         name = SSID + "; $(id)"

@@ -1020,8 +1020,6 @@ def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
     low = re.sub(r"^(?:орет(?: зараза)?|(?:ничего )?не слышно)[, ]+(?=сделай )", "", low)
     if low in ("звук наполовину", "громкость наполовину"):
         return [("volume", {"to": 50})]
-    if low in ("выруби звук", "звук выруби", "сделай без звука", "без звука сделай"):
-        return [("volume", {"mute": True})]
     level = r"(?:звук|громкость|громкости)"
     if m := re.fullmatch(rf"(прибавь|добавь|увеличь|убавь|уменьши) {level}|{level} (прибавь|добавь|увеличь|убавь|уменьши)", low):
         low = "тише" if (m[1] or m[2]) in ("убавь", "уменьши") else "громче"
@@ -1029,16 +1027,13 @@ def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
         low = "тише"
     if low == "еле слышно":
         low = "громче"
-    low = re.sub(r"^звук (включи|выключи|верни|отключи|убери)$", r"\1 звук", low)
     if m := re.fullmatch(r"(?:сделай |поставь |выстави |верни )?(?:громкость|звук) (?:на ?)?(\d{1,3}) ?(?:%|процент\w*)?", low):
         return [("volume", {"to": int(m[1])})]
     if m := re.fullmatch(r"(?:сделай |давай )?(?:звук )?(?:по)?(тише|громче)е?(?: чуток| чутка| немного)?", low):
         return [("volume", {"by": 10 if m[1] == "громче" else -10})]
-    if m := re.fullmatch(r"(включи|верни|выключи|отключи|убери) звук", low):
-        return [("volume", {"mute": m[1] not in ("включи", "верни")})]
-    if re.fullmatch(r"(?:(?:поставь |видео |музыку )?на |нажми )?пауз[ау]|останови (?:музыку|видео)", low):
+    if re.fullmatch(r"(?:(?:видео |музыку )?на |нажми )?пауз[ау]", low):
         return [("player", {"do": "pause"})]
-    if re.fullmatch(r"(?:продолжи|сними с паузы|включи дальше)(?: музыку| видео)?", low):
+    if re.fullmatch(r"продолжи(?: музыку| видео)?|включи дальше", low):
         return [("player", {"do": "play"})]
     if re.fullmatch(r"след\.? (?:трек|песня|видео)", low):
         return [("player", {"do": "next"})]
@@ -1075,6 +1070,11 @@ def quick(text: str, alone: bool = False) -> list[tuple[str, dict]]:
         return [("open_pantry", {})]
     if re.fullmatch(r"отмени|верни(?: все)? как было|отмени (?:установку|удаление)", low):
         return [("undo", {})]
+    answer = live.pair(low)
+    # «Открой скриншот», «запусти загрузки»: запрет таблицы только там, где открывать и правда нечего.
+    m = re.fullmatch(r"(?:открой|запусти) (?:мне )?(.+)", low) if answer == [] else None
+    if answer is not None and not (m and (_folder(m[1]) or len(find_app(m[1])) == 1)):
+        return answer
     if (m := re.fullmatch(r"(?:проверь|попробуй|открой у себя|открой на своем экране) (?:программу )?(.+)",
                           low)) and len(find_app(m[1])) == 1:
         return [("try_app", {"name": m[1]})]

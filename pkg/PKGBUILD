@@ -2,7 +2,7 @@
 # Собрать и поставить поверх установленной системы: cd pkg && makepkg -si
 
 pkgname=tropoklad
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="Агент Тропоклад OS: чинит систему и возвращает всё как было"
 arch=(any)

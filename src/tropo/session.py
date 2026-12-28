@@ -95,7 +95,7 @@ _STOPS = {"stop", "restart", "try-restart", "reload-or-restart", "try-reload-or-
 _NOW = {"enable", "reenable", "disable", "mask"}
 _LOGIN = re.compile(r"\bloginctl\b(?:(?!\bloginctl\b)[^\n;|&])*\b(?:terminate|kill)-(?:session|user|seat)\b")
 _POWER_WORDS = {"reboot", "shutdown", "halt", "poweroff", "kexec", "soft-reboot"}
-_POWER = re.compile(rf"\b(?:{'|'.join(_POWER_WORDS)})(?![\w-])|\b(?:tel)?init\b[\s'\"]+[0-6sS]\b")
+_POWER = re.compile(rf"(?<![\w.-])(?:{'|'.join(_POWER_WORDS)})(?![\w./-])|\b(?:tel)?init\b[\s'\"]+[0-6sS]\b")
 _SESSION = re.compile(r'\b(?:kwin(?:_(?:wayland|x11)\w*)?|startplasma\w*|plasmalogin|sddm|gdm|'
                       r'lightdm|greetd|Xorg|gnome-shell|systemd-logind|dbus-broker\w*|dbus-daemon)\b', re.I)
 
@@ -113,6 +113,7 @@ _DATA = {
     "pacman", "apt", "apt-get", "dnf", "paru", "yay", "rm", "ls", "grep", "zgrep", "rg", "sed", "journalctl", "man", "cp", "mv",
     "git", "dmesg", "last", "which", "less", "logger", "touch", "chmod", "chown", "head", "tail", "stat", "diff", "sort", "cut",
     "wc", "mkdir", "readlink", "type", "whereis", "whatis", "notify-send", "kdialog", "zenity",
+    "tldr", "info", "apropos", "adb", "fastboot", "virsh",      # последние три выключают чужую машину
 }
 _KILL_OPTIONS = {
     'pkill': ('uUqgGOpPstFr', 'user uid euid ruid queue pgroup group older pid parent session terminal pidfile runstates '
@@ -269,7 +270,7 @@ class _Script:
         return ''
 
     def run(self, text, stream):
-        args, dest, redirect, append = [], '', '', False
+        args, dest, redirect, append, groups = [], '', '', False, []
         text = text.replace('\\\n', '') + '\n'
         pos = after = 0
         while pos < len(text):
@@ -281,13 +282,26 @@ class _Script:
             if raw in (';', '&', '&&', '|', '|&', '||', '(', ')', '\n'):
                 if raw == '\n' and after:
                     pos, after = after, 0
-                if not args and not dest and not stream:
-                    continue
-                self.output = stream
-                if why := self.call(args, stream) or (dest and self.save(dest, append)):
-                    return why
-                stream = self.output if raw in ('|', '|&') and not dest else ''
-                args, dest, redirect = [], '', ''
+                if args or dest or stream:
+                    self.output = stream
+                    if why := self.call(args, stream) or (dest and self.save(dest, append)):
+                        return why
+                    stream = '' if dest else self.output
+                    if groups and raw not in ('|', '|&'):
+                        self.spend(len(stream))
+                        groups[-1] += stream
+                    stream = stream if raw in ('|', '|&') else ''
+                    args, dest, redirect = [], '', ''
+                if raw == '(':
+                    groups.append('')
+                elif raw == ')' and groups:
+                    stream = groups.pop()       # всё, что сказали команды в скобках, может уйти в трубу или файл
+                continue
+            if raw == '{' and not args:
+                groups.append('')
+                continue
+            if raw == '}' and not args and groups:
+                stream = groups.pop()
                 continue
             if token['io']:
                 redirect = raw[1:] if raw.startswith(('1>', '0<')) else raw
