@@ -26,7 +26,21 @@ public sealed class Screen : IScreen
     readonly bool _live = !Console.IsInputRedirected && !Console.IsOutputRedirected;
     volatile bool _stopped;
     int _busy;
-    string? _next;
+    internal T Wait<T>(Func<T> request, string message = "Жду ответа нейросети")
+    {
+        var previous = NetworkWait.Cancelled;
+        if (previous == null) _stopped = false;
+        Busy("Чтобы остановить, нажми Ctrl+C. " + message);
+        NetworkWait.Cancelled = () => _stopped || previous?.Invoke() == true;
+        try
+        {
+            NetworkWait.Check();
+            T result = request();
+            NetworkWait.Check();
+            return result;
+        }
+        finally { NetworkWait.Cancelled = previous; Clear(); }
+    }
 
     public Screen()
     {
@@ -53,7 +67,7 @@ public sealed class Screen : IScreen
     public void Busy(string text)
     {
         if (!_live) return;
-        text = text.Length > Width ? text.Substring(0, Width) : text;
+        text = Text.Limit(text, Width);
         Console.Write("\r" + text.PadRight(_busy));
         _busy = text.Length;
     }
@@ -68,13 +82,12 @@ public sealed class Screen : IScreen
     {
         Say(question);
         // Напечатанное заранее не считаем ответом: человек ещё не видел вопроса.
-        if (_live) while (Console.KeyAvailable) Console.ReadKey(true);
+        if (Console.IsInputRedirected) throw new StopException("Подтверди действие в окне Тропо с клавиатуры.");
+        while (Console.KeyAvailable) Console.ReadKey(true);
         string answer = Line("Делаем? да или нет: ") ?? "";
         if (Words.Yes(answer)) return true;
         Intent intent = Words.Read(answer).Intent;
         if (intent == Intent.Empty || answer.Trim().ToLowerInvariant() is "нет" or "ytn" or "no" or "н" or "n") return false;
-        // Вместо ответа написали новую просьбу: это «нет», а просьбу выполним следом. Свой вопрос она задаст сама.
-        if (intent is not (Intent.Unknown or Intent.Leave)) _next = answer;
         Say("Согласие это только слово «да», поэтому считаю ответ за «нет».", Tone.Dim);
         return false;
     }
@@ -82,28 +95,45 @@ public sealed class Screen : IScreen
     public string? Line(string prompt)
     {
         Clear();
-        if (_next != null && prompt == Talk.Prompt)
-        {
-            string next = _next;
-            _next = null;
-            Console.WriteLine(prompt + next);
-            return next;
-        }
         while (true)
         {
             _stopped = false;
             Console.Write(prompt);
             string? line = Console.ReadLine();
-            if (line != null) return line.Trim().TrimStart('\uFEFF');
+            if (line != null)
+            {
+                try { CheckInput(line); }
+                catch (StopException e) when (prompt == Talk.Prompt) { Say(e.Message, Tone.Warn); continue; }
+                return line.Trim().TrimStart('\uFEFF');
+            }
             Thread.Sleep(100);   // Ctrl+C приходит отдельным потоком чуть позже пустой строки
             if (!_stopped) return null;
             Console.WriteLine();
         }
     }
 
+    // После Enter в очереди могут остаться следующие строки одной вставки.
+    static void CheckInput(string line)
+    {
+        if (!Console.IsInputRedirected)
+        {
+            Thread.Sleep(60);
+            if (Console.KeyAvailable)
+            {
+                do
+                {
+                    while (Console.KeyAvailable) Console.ReadKey(true);
+                    Thread.Sleep(60);
+                } while (Console.KeyAvailable);
+                throw new StopException("Ввод отменён. Вставляй по одной строке.");
+            }
+        }
+        if (line.Length > 4096) throw new StopException("Слишком длинная строка. Введи до 4096 знаков.");
+    }
+
     public string Secret(string prompt)
     {
-        if (!_live) return Line(prompt) ?? "";
+        if (Console.IsInputRedirected) throw new StopException("Введи ключ в окне Тропо.");
         Clear();
         Console.Write(prompt);
         var text = new StringBuilder();
@@ -123,7 +153,9 @@ public sealed class Screen : IScreen
             }
         }
         Console.WriteLine();
-        return text.ToString();
+        string keyText = text.ToString();
+        CheckInput(keyText);
+        return keyText;
     }
 
     static int Width

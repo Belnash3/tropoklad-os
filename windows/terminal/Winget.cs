@@ -26,7 +26,7 @@ public sealed class Winget : Change, IPrograms
 
     public Winget(Action<string> busy) => _busy = busy;
 
-    static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\winget.exe");
+    static string File => SettingsFile.LocalFolder(@"Microsoft\WindowsApps\winget.exe");
 
     public override string Name => "program";
     public override int Settle => 60;   // удалялки часто доделывают своё уже после winget

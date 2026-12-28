@@ -1,0 +1,441 @@
+# Как люди просят открыть настройку и какую страницу ждут. Прочерк: такой страницы нет. Придумано для проверки поиска, не чужая переписка.
+сделай экран поярче | display
+убавь яркасть | display
+поменяй разрешение экрана | display
+всё на экране мелкое | display
+поставь масштаб 125% | display
+экран перевернулся | display
+подключи второй моник | display
+поменяй мониторы местами | display
+выбери главный монитор | display
+где поменять герцовку | display-advanced
+поставь 144 герца | display-advanced
+убери желтизну экрана | nightlight
+сделай экран теплее | nightlight
+буквы покрупнее сделай | easeofaccess-display
+увеличь шрифт везде | easeofaccess-display
+экран стал чёрно-белым | easeofaccess-colorfilter
+отключи экранную лупу | easeofaccess-magnifier
+как разделить экран пополам | multitasking
+убери прилипание окон | multitasking
+запускай игру на дискретке | display-advancedgraphics
+звука нету | sound
+сделай погромче | sound
+переключи на наушники | sound
+выведи звук на телевизор | sound
+поменяй устройство ввода | sound
+открой микшер | apps-volume
+хром потише сделай | apps-volume
+убери звук в телеграме | apps-volume
+прибавь громкость игре | apps-volume
+усиль микрофон | sound-defaultinputproperties
+микрафон еле слышно | sound-defaultinputproperties
+покажи свойства динамиков | sound-defaultoutputproperties
+отключи встроенные динамики | sound-devices
+верни отключённые наушники | sound-devices
+сделай звук моно | easeofaccess-audio
+разреши зуму микрофон | privacy-microphone
+закрой доступ к микрофону | privacy-microphone
+убери озвучку всего | easeofaccess-narrator
+сделай субтитры крупнее | easeofaccess-closedcaptioning
+мигание вместо звука | easeofaccess-audio
+мышка слишком быстрая | mousetouchpad
+ускорь курсор | mousetouchpad
+поменяй чувствительность мышки | mousetouchpad
+мышку под левую руку | mousetouchpad
+колёсико листает слишком много | mousetouchpad
+прокручивай по три строки | mousetouchpad
+сделай стрелочку побольше | easeofaccess-mousepointer
+покрась курсор в красный | easeofaccess-mousepointer
+выруби тачпад на ноуте | devices-touchpad
+отключай тачпад с мышкой | devices-touchpad
+прокрутка двумя пальцами | devices-touchpad
+настрой жесты тачпада | devices-touchpad
+убери залипание шифта | easeofaccess-keyboard
+включи экранную клавиатуру | easeofaccess-keyboard
+выключи автозамену | typing
+убери подсказки слов | devicestyping-hwkbtextsuggestions
+сделай курсор текста толще | easeofaccess-cursor
+спрячь панель задач | taskbar
+верни полоску снизу | taskbar
+сдвинь пуск влево | taskbar
+убери поиск снизу | taskbar
+покажи скрытые значки трея | taskbar
+убери виджеты снизу | taskbar
+закрепи панель задач | taskbar
+убери рекомендуемое из пуска | personalization-start
+загрузки рядом с выключением | personalization-start-places
+отключи все оповещения | notifications
+убери всплывашки справа | notifications
+выключи звук уведомлений | notifications
+оповещения от телеги отключи | notifications
+скрой уведомления при блокировке | notifications
+включи не беспокоить | quiethours
+не беспокоить по ночам | quietmomentsscheduled
+отключай уведмления после десяти | quietmomentsscheduled
+без уведомлений в играх | quietmomentsgame
+скрой уведомления при дублировании | quietmomentspresentation
+ноут быстро засыпает | powersleep
+убери спящий режим | powersleep
+экран не должен гаснуть | powersleep
+отключай экран через полчаса | powersleep
+поменяй время засыпания | powersleep
+включи экономию батареи | batterysaver
+отключи энергосбережение | batterysaver
+включай экономию при 20% | batterysaver-settings
+кто жрёт батарейку | batterysaver-usagedetails
+расход батареи по приложениям | batterysaver-usagedetails
+как снизить энергопотребление | energyrecommendations
+поставь другие обои | personalization-background
+фото на рабочий стол | personalization-background
+сделай фон однотонным | personalization-background
+меняй обои каждый час | personalization-background
+сделай винду тёмной | personalization-colors
+верни светлую тему | personalization-colors
+перекрась панель задач | personalization-colors
+измени цвет акцента | personalization-colors
+где поменять тему | themes
+верни стандартную тему | themes
+обои на заблокированном экране | lockscreen
+убери прозрачность | easeofaccess-visualeffects/personalization-colors
+выключи анимации винды | easeofaccess-visualeffects
+переведи винду на русский | regionlanguage
+поставь английский язык системы | regionlanguage
+скачай русский языковой пакет | regionlanguage
+добавь немецкую раскладку | keyboard
+убери лишнюю раскладку | keyboard
+раскладку клавы поменяй | keyboard
+поменяй кнопки переключения языка | keyboard-advanced
+смена языка через Alt+Shift | keyboard-advanced
+английская раскладка по умолчанию | keyboard-advanced
+верни панель языков | keyboard-advanced
+поменяй регион | regionformatting
+дата в формате дд.мм.гггг | regionformatting
+часы отстают | dateandtime
+поставь московское время | dateandtime
+подключи принтер | printers
+принтер по умолчанию | printers
+найди сетевой принтер | printers
+убери старый принтр | printers
+где настройки печати | printers
+добавь сканер | printers
+включи блютус | bluetooth
+выруби блютуз | bluetooth
+подключи беспроводные наушники | bluetooth
+подцепи колонку по блютузу | bluetooth
+отвяжи блютуз мышку | bluetooth
+где устройства блютуза | bluetooth
+подключи вай фай | network-wifi
+вайфай не включается | network-wifi
+покажи доступные сети | network-wifi
+выключи вайфай на ноуте | network-wifi
+забудь домашний вайфай | network-wifisettings
+убери старую сеть вайфая | network-wifisettings
+покажи сохранённые вайфаи | network-wifisettings
+раздай инет с ноута | network-mobilehotspot
+поменяй пароль хотспота | network-mobilehotspot
+почему инета нет | network-status
+проверь есть ли интернет | network-status
+настройки проводного интернета | network-ethernet
+выключи режим полёта | network-airplanemode
+сбрось сетевые настройки | network-advancedsettings
+проверь обновления винды | windowsupdate/windowsupdate-seekerondemand
+поставь обновления на паузу | windowsupdate
+возобнови обновления | windowsupdate
+обнови винду | windowsupdate
+поищи обновления прямо сейчас | windowsupdate-seekerondemand
+что вчера обновилось | windowsupdate-history
+покажи журнал обновлений | windowsupdate-history
+поищи драйвера | windowsupdate-optionalupdates
+есть необязательные обновления | windowsupdate-optionalupdates
+запланируй перезагрузку после обновления | windowsupdate-restartoptions
+запрети перезагрузку днём | windowsupdate-activehours
+обновляй и офис | windowsupdate-options
+отключи раздачу обновлений | delivery-optimization
+ограничь скорость скачивания обновлений | delivery-optimization-advanced
+сделай хром основным | defaultapps
+поменяй бразуер по умолчанию | defaultapps
+открывай пдф в акробате | defaultapps
+чем открывать фотки | defaultapps
+поменяй стандартный плеер | defaultapps
+сбрось приложения по умолчанию | defaultapps
+сколько места осталось | storagesense
+чем забит диск С | storagesense
+покажи размер временных файлов | storagesense
+что заняло весь диск | storagesense
+что удалить для очистки | storagerecommendations
+посоветуй что почистить | storagerecommendations
+настрой автоочистку | storagepolicies
+очищай корзину через месяц | storagepolicies
+удаляй старые загрузки автоматически | storagepolicies
+сохраняй новое на D | savelocations
+приложения ставь на D | savelocations
+поменяй букву флешки | disksandvolumes
+покажи разделы винчестера | disksandvolumes
+снеси ненужную прогу | appsfeatures
+что у меня установлено | appsfeatures
+убери дискорд из автозагрузки | startupapps
+что стартует с виндой | startupapps
+сбрось настройки приложения | appsfeatures-app
+открой историю буфера | clipboard
+удали всё из буфера | clipboard
+поменяй пин | signinoptions
+поставь пароль на вход | signinoptions
+вход по отпечатку | signinoptions-launchfingerprintenrollment
+настрой вход по лицу | signinoptions-launchfaceenrollment
+поменяй фотку профиля | yourinfo
+создай ещё одного пользователя | otherusers
+добавь рабочую учётку | workplace
+какая у меня винда | about
+сколько у меня оперативки | about
+как называется мой комп | about
+отключи определение местоположения | privacy-location
+запрети программам камеру | privacy-webcam
+настрой яркость вебки | camera
+покажи настройки антивируса | windowsdefender
+где ввести ключ винды | activation
+откати винду назад | recovery
+включи впн | network-vpn
+убери прокси | network-proxy
+включи режим для игр | gaming-gamemode
+выключи фоновую запись игр | gaming-gamedvr
+открой диспетчер задач | -
+очисти кэш хрома | -
+покажи скрытые файлы | -
+включи расширения файлов | -
+распакуй архив | -
+открой калькулятор | -
+поставь будильник на семь | -
+какая завтра погода | -
+включи музыку | -
+отправь письмо | -
+запусти ворд | -
+переведи текст на русский | -
+сделай скриншот | -
+закрой зависшее окно | -
+проверь скорость интернета | -
+открой ютуб | -
+посчитай проценты | -
+удали дубликаты фотографий | -
+поменяй стартовую страницу браузера | -
+покажи курс доллара | -
+дублируй экран на проектор | display
+расширь рабочий стол | display
+оставь только внешний монитор | display
+ноут не видит манитор | display
+монитор у меня вертикально | display
+яркость сама меняется | display
+включай ночной свет на закате | nightlight
+ослабь ночной свет | nightlight
+сколько герц сейчас | display-advanced
+какой монитор подключён | display-advanced
+включи ускорение видеокарты | display-advancedgraphics-default
+назначь браузеру встроенную видеокарту | display-advancedgraphics
+убери вкладки из альттаба | multitasking
+отключи макеты привязки окон | multitasking
+сделай ноут беспроводным монитором | project
+запускай лупу при входе | easeofaccess-magnifier
+путаю красный с зелёным | easeofaccess-colorfilter
+верни обычную контрастность | easeofaccess-highcontrast
+уменьши надписи в меню | easeofaccess-display
+где визуальные эфекты | easeofaccess-visualeffects
+проверь звучание колонок | sound/sound-defaultoutputproperties
+звук уходит в монитор | sound
+хочу говорить через гарнитуру | sound
+как проверить микрофон | sound/sound-defaultinputproperties
+микрофон зашкаливает | sound-defaultinputproperties
+убери улучшения микрофона | sound-defaultinputproperties
+выровняй баланс наушников | sound-defaultoutputproperties
+хочу объёмный звук | sound-defaultoutputproperties
+отключи микрофон ноутбука | sound-devices/sound-defaultinputproperties
+какие микрофоны подключены | sound-devices
+дискорд отдельно в наушники | apps-volume
+сбрось громкость всех программ | apps-volume
+браузеру назначь другой микрофон | apps-volume
+верни стерео | easeofaccess-audio
+диктор читает слишком быстро | easeofaccess-narrator
+убери подложку под субтитрами | easeofaccess-closedcaptioning
+подцепи слуховые аппараты | easeofaccess-hearingaids
+кто пользовался микрофоном | privacy-microphone
+отключи вебку на ноуте | camera
+поправь контраст на вебке | camera
+прокручивай окна без клика | mousetouchpad
+колёсиком по целой странице | mousetouchpad
+убери ускорение мыши | mousetouchpad
+стрелка сливается с фоном | easeofaccess-mousepointer
+управляй мышкой с нампада | easeofaccess-mouse
+тачпад реагирует на ладонь | devices-touchpad
+переверни прокрутку на тачпаде | devices-touchpad
+убери тап вместо клика | devices-touchpad
+что делают три пальца | devices-touchpad
+показывай кружки при касании | easeofaccess-mousepointer
+не группируй окна снизу | taskbar
+кнопки на панели помельче | taskbar
+панель на обоих мониторах | taskbar
+убери счётчики на значках | taskbar
+убери кнопку представления задач | taskbar
+покажи секунды в трее | taskbar
+пуск на весь экран | personalization-start
+не показывай недавние файлы | personalization-start
+больше закреплённых в пуске | personalization-start
+верни проводник в пуск | personalization-start-places
+верни баннеры от почты | notifications
+выруби советы виндовс | notifications
+какие программы шлют уведомления | notifications
+оставь только будильники | quiethours
+настрой приоритетные уведомления | quiethours
+тишина только по выходным | quietmomentsscheduled
+кто видит мои оповещения | privacy-notifications
+где шторка с кнопками | controlcenter
+показывай сводку пропущенных уведомлений | quiethours
+отключи приветствие после обновлений | notifications
+ноут не уходит спать | powersleep
+гаси монитор от батареи | powersleep
+от розетки не усыпляй | powersleep
+выбери максимальную производительность | powersleep
+экономия сильно затемняет экран | batterysaver-settings
+экономь заряд постоянно | batterysaver/batterysaver-settings
+как разряжался ноут вчера | batterysaver-usagedetails
+время работы экрана сегодня | batterysaver-usagedetails
+просыпайся когда подхожу | presence
+блокируйся когда уношу телефон | signinoptions-dynamiclock
+растяни картинку по экрану | personalization-background
+разные обои на мониторах | personalization-background
+хватит крутить слайдшоу обоев | personalization-background
+рамки окон сделай синими | personalization-colors
+только приложения сделай тёмными | personalization-colors
+подбирай цвет под обои | personalization-colors
+сохрани моё оформление | themes
+где скачать темы винды | themes
+убери погоду при блокировке | lockscreen
+отключи факты при блокировке | lockscreen
+приложения открываются на английском | regionlanguage
+поменяй порядок языков | regionlanguage
+разные раскладки по окнам | keyboard-advanced
+нужна русская машинопись | keyboard
+неделя начинается с воскресенья | regionformatting
+показывай время без AM | regionformatting
+время выставляй автоматически | dateandtime
+поставь вчерашнее число | dateandtime
+комп сам меняет пояс | dateandtime
+пусть читает женским голосом | speech
+принтер не в сети | printers
+застряла очередь печати | printers
+винда сама выбирает принтер | printers
+переименуй принтер | printers
+где моё мфу | printers
+геймпад по блютусу | bluetooth
+спарь телефон по блютузу | bluetooth
+заряд блютуз клавиатуры | bluetooth
+блютус ничего не находит | bluetooth
+отправка файлов по блютусу | bluetooth
+отключи автоподключение к вайфаю | network-wifisettings/network-wifi
+добавь скрытую сеть вручную | network-wifisettings
+сделай вайфай лимитным | network-wifi
+покажи пароль вайфая | network-wifi/network-wifisettings
+сделай домашний вайфай частным | network-wifi
+случайные адреса для вайфая | network-wifi
+вайфай на какой частоте | network-wifi
+кто подключился к хотспоту | network-mobilehotspot
+переименуй мою точку доступа | network-mobilehotspot
+хотспот сам отключается | network-mobilehotspot
+обнавление застряло на нуле | windowsupdate
+когда винда обновлялась | windowsupdate-history/windowsupdate
+номер установленного обновления | windowsupdate-history
+какие обновления не встали | windowsupdate-history
+обновление требует перезапуска | windowsupdate/windowsupdate-restartoptions
+предупреждай о перезапуске винды | windowsupdate-options
+разреши обновляться через лимитку | windowsupdate-options
+скачивай обновления по локалке | delivery-optimization
+сколько обновления съели гигабайт | delivery-optimization-activity
+хочу выйти из инсайдеров | windowsinsider
+ссылки открываются в эдже | defaultapps
+назначь программу для торрентов | defaultapps
+архивы открывай винраром | defaultapps
+выбери почтовую программу | defaultapps
+верни блокнот для txt | defaultapps
+сайты сами запускают приложения | appsforwebsites
+сколько весят установленые программы | storagesense/appsfeatures
+сколько занимает сама винда | storagesense
+покажи память по категориям | storagesense
+сколько зарезервировала система | storagesense
+найди давно неиспользуемые приложения | storagerecommendations
+покажи крупные ненужные файлы | storagerecommendations
+не чисти мои загрузки | storagepolicies
+чисти при нехватке места | storagepolicies
+куда пишутся новые документы | savelocations
+покажи состояние SSD | disksandvolumes
+дай название диску | disksandvolumes
+отформатируй карту памяти | disksandvolumes
+разбей диск надвое | disksandvolumes
+как расширить раздел | disksandvolumes
+перемести игру на D | appsfeatures
+отсортируй программы по размеру | appsfeatures
+почини приложение фотографии | appsfeatures-app
+разреши калькулятору работать фоном | appsfeatures-app
+запускай телеграм при входе | startupapps
+кто тормозит запуск винды | startupapps
+флэшка сразу открывается | autoplay
+спрашивай при вставке карты | autoplay
+убери предупреждения про USB | usb
+установи компонент беспроводной дисплей | optionalfeatures
+убери подчёркивание ошибок | typing
+двойной пробел ставит точку | typing
+пищит капс лок | easeofaccess-keyboard
+клава пропускает быстрые нажатия | easeofaccess-keyboard
+принтскрин открывает ножницы | easeofaccess-keyboard
+подсвети место ввода текста | easeofaccess-cursor
+перо для левши | pen
+переназначь кнопку стилуса | pen
+уменьши клавиатуру на планшете | personalization-touchkeyboard
+отключи жесты на экране | devices-touch
+после сна без пароля | signinoptions
+вход с USB ключом | signinoptions-launchsecuritykeyenrollment
+зарегистрируй второй палец | signinoptions-launchfingerprintenrollment
+сделай сына администратором | otherusers
+как выйти из семьи | family-group
+перейти на локальную учётку | yourinfo
+убери университетскую учётку | workplace
+почта для других приложений | emailandaccounts
+разрядность моей системы | about
+что за процессор стоит | about
+кто недавно включал камеру | privacy-webcam
+разреши картам мою геопозицию | privacy-location
+отключи рекламу по интересам | privacy-general
+хватит просить оставить отзыв | privacy-feedback
+не запоминай набранные слова | privacy-speechtyping
+какие приложения видят контакты | privacy-contacts
+запрети приложениям читать смски | privacy-messaging
+спрячь фото от приложений | privacy-pictures
+убери рамку при трансляции | privacy-graphicscapturewithoutborder
+не сохраняй мои действия | privacy-activityhistory
+исключи папку из поиска | search
+убери прошлые поисковые запросы | search-permissions
+копируй между двумя компами | clipboard
+записывай игры со звуком | gaming-gamedvr
+геймпад открывает игровую панель | gaming-gamebar
+активирована ли винда | activation
+сбрось ноут до заводских | recovery
+разреши подключаться по рдп | remotedesktop
+поменяй днс для кабеля | network-ethernet
+разреши интернет в роуминге | network-cellular
+отмени последнее действие | -
+переименуй папку | -
+сохрани страницу в пдф | -
+поверни фотку вправо | -
+обрежь конец видео | -
+склей два пдф | -
+удали пустые строки | -
+сделай оглавление в ворде | -
+пронумеруй страницы | -
+отсортируй таблицу по дате | -
+восстанови закрытую вкладку | -
+добавь сайт в закладки | -
+покажи загрузки хрома | -
+найди слово на странице | -
+выйди из телеграма | -
+закажи такси домой | -
+где моя посылка | -
+проложи маршрут до вокзала | -
+позвони маме | -
+перезагрузи роутер | -

@@ -22,7 +22,11 @@ static class Program
         catch (Exception e) when (Engine.Known(e))
         {
             screen.Say(e is TropoException ? e.Message : $"Тропо не смог работать дальше. Windows ответила: {e.Message.Trim()}", Tone.Warn);
-            screen.Line("Enter, чтобы закрыть ");
+            if (!Console.IsInputRedirected)
+            {
+                screen.Say("Enter, чтобы закрыть");
+                Console.ReadLine();
+            }
             return 1;
         }
     }

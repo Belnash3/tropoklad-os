@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <StartupObject>Proba.Program</StartupObject>
+    <ApplicationManifest>../../terminal/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Room внутренний. Собираем тот же код с другой точкой входа. -->
+    <Compile Include="../../terminal/*.cs;../../terminal/malysh/*.cs" LinkBase="terminal" />
+    <!-- Без справки и списка настроек агент не начнёт работу. -->
+    <EmbeddedResource Include="../../terminal/malysh/nastrojki.txt" LogicalName="nastrojki.txt" />
+    <EmbeddedResource Include="../../terminal/malysh/nastrojki_frazy.json" LogicalName="nastrojki_frazy.json" />
+    <EmbeddedResource Include="../../terminal/malysh/spravka.json" LogicalName="spravka.json" />
+    <EmbeddedResource Include="../../terminal/malysh/spravka_frazy.json" LogicalName="spravka_frazy.json" />
+    <EmbeddedResource Include="../../terminal/../../src/tropo/malysh/spravka_slova.json" LogicalName="spravka_slova.json" />
+    <EmbeddedResource Include="../../terminal/../../src/desktop/pet/*.png" LogicalName="pet.%(Filename)%(Extension)" />
+    <Reference Include="Accessibility;System.Drawing;System.Management;System.Security;System.ServiceProcess;System.Web.Extensions;System.Windows.Forms;UIAutomationClient;UIAutomationTypes;WindowsBase" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <ProjectReference Include="../Poligon/Poligon.csproj" />
+  </ItemGroup>
+</Project>

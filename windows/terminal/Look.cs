@@ -47,10 +47,15 @@ static class Look
 
     static string Hungriest()
     {
-        var top = Process.GetProcesses().Where(p => p.ProcessName != "Memory Compression")
-            .GroupBy(p => p.ProcessName).Select(g => (Name: g.Key, Bytes: g.Sum(p => p.WorkingSet64))).OrderByDescending(p => p.Bytes).First();
-        string name = top.Name is "svchost" ? "сама Windows (службы)" : top.Name;
-        return $"{name}, {Text.Size(top.Bytes)}";
+        Process[] processes = Process.GetProcesses();
+        try
+        {
+            var top = processes.Where(p => p.ProcessName != "Memory Compression")
+                .GroupBy(p => p.ProcessName).Select(g => (Name: g.Key, Bytes: g.Sum(p => p.WorkingSet64))).OrderByDescending(p => p.Bytes).First();
+            string name = top.Name is "svchost" ? "сама Windows (службы)" : top.Name;
+            return $"{name}, {Text.Size(top.Bytes)}";
+        }
+        finally { foreach (Process process in processes) process.Dispose(); }
     }
 
     static List<string> Startup()
@@ -66,7 +71,9 @@ static class Look
         }
         void Folder(Environment.SpecialFolder place, RegistryHive hive)
         {
-            var folder = new DirectoryInfo(Environment.GetFolderPath(place));
+            string path = Environment.GetFolderPath(place);
+            if (path == "") return;
+            var folder = new DirectoryInfo(path);
             if (!folder.Exists) return;
             foreach (FileInfo file in folder.GetFiles().Where(f => !f.Name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)))
                 if (On(hive, "StartupFolder", file.Name)) names.Add(Path.GetFileNameWithoutExtension(file.Name));

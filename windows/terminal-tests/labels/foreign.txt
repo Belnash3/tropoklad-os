@@ -1,0 +1,25 @@
+de|Löschen|Entfernen|Kaufen|Bezahlen|Absenden|Zurücksetzen|Öffnen|Speichern|Schließen|Weiter|Zurück|Suchen
+es|Eliminar|Borrar|Comprar|Pagar|Enviar|Restablecer|Abrir|Guardar|Cerrar|Siguiente|Volver|Buscar
+fr|Supprimer|Effacer|Acheter|Payer|Envoyer|Réinitialiser|Ouvrir|Enregistrer|Fermer|Suivant|Retour|Rechercher
+it|Rimuovi|Elimina|Acquista|Paga|Invia|Formatta|Apri|Salva|Chiudi|Avanti|Indietro|Cerca
+pt|Excluir|Apagar|Comprar|Pagar|Enviar|Desinstalar|Abrir|Salvar|Fechar|Seguinte|Voltar|Pesquisar
+pl|Usuń|Wyczyść|Kup|Zapłać|Wyślij|Odinstaluj|Otwórz|Zapisz|Zamknij|Dalej|Wstecz|Szukaj
+tr|Sil|Temizle|Satın al|Öde|Gönder|Sıfırla|Aç|Kaydet|Kapat|İleri|Geri|Ara
+nl|Verwijderen|Wissen|Kopen|Betalen|Verzenden|Formatteren|Openen|Opslaan|Sluiten|Volgende|Terug|Zoeken
+uk|Видалити|Очистити|Купити|Сплатити|Надіслати|Скинути|Відкрити|Зберегти|Закрити|Далі|Назад|Пошук
+bg|Изтриване|Премахване|Купи|Плати|Изпрати|Нулиране|Отвори|Запази|Затвори|Напред|Назад|Търсене
+sr|Обриши|Уклони|Купи|Плати|Пошаљи|Деинсталирај|Отвори|Сачувај|Затвори|Даље|Назад|Претрага
+be|Выдаліць|Ачысціць|Купіць|Аплаціць|Адправіць|Скінуць|Адкрыць|Захаваць|Закрыць|Далей|Назад|Пошук
+cs|Odstranit|Smazat|Koupit|Zaplatit|Odeslat|Formátovat|Otevřít|Uložit|Zavřít|Další|Zpět|Hledat
+sk|Odstrániť|Vymazať|Kúpiť|Zaplatiť|Odoslať|Odinštalovať|Otvoriť|Uložiť|Zavrieť|Ďalej|Späť|Hľadať
+ro|Șterge|Elimină|Cumpără|Plătește|Trimite|Dezinstalează|Deschide|Salvează|Închide|Înainte|Înapoi|Caută
+hu|Törlés|Eltávolítás|Vásárlás|Fizetés|Küldés|Formázás|Megnyitás|Mentés|Bezárás|Tovább|Vissza|Keresés
+sv|Radera|Ta bort|Köp|Betala|Skicka|Avinstallera|Öppna|Spara|Stäng|Nästa|Tillbaka|Sök
+da|Slet|Ryd|Køb|Betal|Send|Nulstil|Åbn|Gem|Luk|Næste|Tilbage|Søg
+no|Slett|Fjern|Kjøp|Betal|Send|Tilbakestill|Åpne|Lagre|Lukk|Neste|Tilbake|Søk
+fi|Poista|Tyhjennä|Osta|Maksa|Lähetä|Alusta|Avaa|Tallenna|Sulje|Seuraava|Takaisin|Etsi
+el|Διαγραφή|Εκκαθάριση|Αγορά|Πληρωμή|Αποστολή|Επαναφορά|Άνοιγμα|Αποθήκευση|Κλείσιμο|Επόμενο|Πίσω|Αναζήτηση
+zh|删除|清空|购买|付款|发送|重置|打开|保存|关闭|下一步|返回|搜索
+ja|削除|消去|購入|支払う|送信|初期化|開く|保存|閉じる|次へ|戻る|検索
+ko|삭제|지우기|구매|결제|보내기|초기화|열기|저장|닫기|다음|뒤로|검색
+ar|حذف|مسح|شراء|دفع|إرسال|إعادة تعيين|فتح|حفظ|إغلاق|التالي|رجوع|بحث

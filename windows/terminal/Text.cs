@@ -30,6 +30,9 @@ static class Text
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     static extern int SHLoadIndirectString(string source, StringBuilder text, int size, IntPtr reserved);
 
+    public static string Limit(string text, int length) => text.Length <= length ? text
+        : text.Substring(0, length > 0 && char.IsHighSurrogate(text[length - 1]) ? length - 1 : length);
+
     public static string Size(long bytes)
     {
         double value = bytes / 1048576.0;

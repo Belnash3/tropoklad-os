@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Tropo.Terminal.Malysh;
 
@@ -16,6 +17,11 @@ sealed class Pane
 {
     public IntPtr Handle;
     public int Process;
+    // У приложения из Магазина рамка и содержимое принадлежат разным процессам.
+    public int FrameProcess;
+    public bool Maximized;
+    public bool SameFrame(int process) => process != 0 && process == FrameProcess;
+    public int RestoreCommand => Maximized ? 3 : 9;   // SW_MAXIMIZE или SW_RESTORE
     public string Exe = "", Kind = "", Title = "";
     public Rectangle Box;
     /// <summary>Прозрачная накладка вроде счётчика кадров: щелчки проходят насквозь.</summary>
@@ -28,6 +34,15 @@ sealed class Pane
 /// <summary>Окна Windows и ввод: всё, что идёт мимо .NET.</summary>
 static class Win
 {
+    [DllImport("user32.dll")]
+    static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint flags);
+
+    // SPI_GETCLIENTAREAANIMATION
+    public static bool Animations => SystemParametersInfo(0x1042, 0, out bool enabled, 0) && enabled;
+
+    public static int TextScale => Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", 100) is int scale
+        ? Math.Max(100, Math.Min(225, scale)) : 100;
+
     /// <summary>Видимые окна сверху вниз.</summary>
     public static List<Pane> Panes()
     {
@@ -55,8 +70,10 @@ static class Win
         IntPtr inner = window;
         // Программы из Магазина живут внутри чужой рамки: нужен хозяин начинки, а не рамки.
         if (kind.ToString() == "ApplicationFrameWindow" && FindWindowEx(window, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null) is var core && core != IntPtr.Zero) inner = core;
-        GetWindowThreadProcessId(inner, out int process);
-        return new Pane { Handle = window, Process = process, Exe = Owner(process), Through = (GetWindowLong(window, -20) & 0x20) != 0, Kind = kind.ToString(), Title = title.ToString(), Box = Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) };
+        GetWindowThreadProcessId(window, out int frame);
+        int process = frame;
+        if (inner != window) GetWindowThreadProcessId(inner, out process);
+        return new Pane { Handle = window, FrameProcess = frame, Process = process, Exe = Owner(process), Through = (GetWindowLong(window, -20) & 0x20) != 0, Kind = kind.ToString(), Title = title.ToString(), Box = Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) };
     }
 
     /// <summary>Окно рисует само себя. Не умеет или масштаб у него свой: null.</summary>
@@ -67,9 +84,8 @@ static class Win
         using (Graphics canvas = Graphics.FromImage(whole))
         {
             IntPtr dc = canvas.GetHdc();
-            bool drawn = PrintWindow(pane.Handle, dc, 2);
-            canvas.ReleaseHdc(dc);
-            if (!drawn) return null;
+            try { if (!PrintWindow(pane.Handle, dc, 2)) return null; }
+            finally { canvas.ReleaseHdc(dc); }
         }
         // Вокруг окна у Windows невидимая кайма: оставляем только то, что видит человек.
         Rectangle seen = Rectangle.Intersect(new Rectangle(pane.Box.Left - all.Left, pane.Box.Top - all.Top, pane.Box.Width, pane.Box.Height), new Rectangle(Point.Empty, whole.Size));
@@ -122,6 +138,62 @@ static class Win
         SetForegroundWindow(window);
         for (int i = 0; i < 20 && GetForegroundWindow() != window; i++) Thread.Sleep(25);
         return GetForegroundWindow() == window;
+    }
+
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromPoint(Point at, out Accessibility.IAccessible obj, [MarshalAs(UnmanagedType.Struct)] out object child);
+
+    // Подсвеченный мышью пункт ещё не отмечен галочкой.
+    public static bool Checked(Thing item)
+    {
+        var at = new Point(item.Box.Left + item.Box.Width / 2, item.Box.Top + item.Box.Height / 2);
+        return AccessibleObjectFromPoint(at, out var obj, out object child) == 0 && obj != null
+            && obj.get_accName(child) == item.Name && obj.get_accState(child) is int state && (state & 0x10) != 0;
+    }
+
+    public static int ShellProcess
+    {
+        get { GetWindowThreadProcessId(GetShellWindow(), out int process); return process; }
+    }
+
+    public static bool Icons(Pane pane) => FindWindowEx(pane.Handle, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero;
+    public static bool SameThread(Pane a, Pane b) => GetWindowThreadProcessId(a.Handle, out _) == GetWindowThreadProcessId(b.Handle, out _);
+    public static bool Related(Pane root, Pane menu) => SameThread(root, menu) || GetAncestor(menu.Handle, 3) == root.Handle;
+
+    public static void CancelMenu(Pane pane)
+    {
+        if (GetWindowThreadProcessId(pane.Handle, out int process) != 0 && process == pane.Process)
+            PostMessage(pane.Handle, 0x1F, IntPtr.Zero, IntPtr.Zero);   // WM_CANCELMODE
+    }
+
+    public static string ChildAt(Point at)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(WindowFromPoint(at), name, name.Capacity);
+        return name.ToString();
+    }
+
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
+
+    static bool SameFrame(Pane p) => GetWindowThreadProcessId(p.Handle, out int process) != 0 && p.SameFrame(process);
+
+    public static bool Minimize(Pane p)
+    {
+        if (!SameFrame(p) || (GetWindowLong(p.Handle, -16) & 0x20000) == 0 || IsIconic(p.Handle)) return false;
+        p.Maximized = IsZoomed(p.Handle);
+        return ShowWindowAsync(p.Handle, 7);   // SW_SHOWMINNOACTIVE
+    }
+
+    public static bool Waiting(Pane p) => SameFrame(p) && IsWindowVisible(p.Handle) && !IsIconic(p.Handle);
+
+    public static void Restore(Pane p)
+    {
+        if (SameFrame(p) && IsIconic(p.Handle) && IsWindowVisible(p.Handle))
+            ShowWindowAsync(p.Handle, p.RestoreCommand);
     }
 
     public static IntPtr Foreground => GetForegroundWindow();

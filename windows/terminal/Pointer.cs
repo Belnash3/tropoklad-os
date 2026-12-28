@@ -19,7 +19,8 @@ sealed class Layer : NativeWindow, IDisposable
 
     public void Draw(Bitmap picture, Point at, byte alpha = 255)
     {
-        IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), bitmap = picture.GetHbitmap(Color.FromArgb(0)), old = SelectObject(memory, bitmap);
+        IntPtr bitmap = picture.GetHbitmap(Color.FromArgb(0));
+        IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), old = SelectObject(memory, bitmap);
         try
         {
             Size size = Size = picture.Size;
@@ -78,7 +79,9 @@ sealed class Layer : NativeWindow, IDisposable
 /// <summary>Зелёный курсор Тропо, подпись рядом с ним и рамка вокруг нужного места.</summary>
 sealed class Pointer : IDisposable
 {
-    static readonly Color Mint = Color.FromArgb(0x47, 0xde, 0x99), Dark = Color.FromArgb(0x04, 0x10, 0x0a), Light = Color.FromArgb(0xde, 0xf9, 0xeb);
+    static readonly Color ArrowInk = Color.FromArgb(0x47, 0xde, 0x99), Dark = Color.FromArgb(0x04, 0x10, 0x0a), Light = Color.FromArgb(0xde, 0xf9, 0xeb);
+    static Color Mint => SystemInformation.HighContrast ? SystemColors.WindowText : ArrowInk;
+    static Color Background => SystemInformation.HighContrast ? SystemColors.Window : Dark;
 
     readonly Layer _frame = new(), _label = new(), _arrow = new();
     string _text = "";
@@ -176,7 +179,7 @@ sealed class Pointer : IDisposable
             // Остриё в точке 20;20: вокруг него нужно место под кольцо.
             PointF[] shape = { new(20, 20), new(20, 47), new(26.5f, 41), new(31, 51), new(36, 48.8f), new(31.5f, 39), new(40, 38.5f) };
             using var fill = new SolidBrush(Mint);
-            using var line = new Pen(Dark, 2.2f) { LineJoin = LineJoin.Round };
+            using var line = new Pen(Background, 2.2f) { LineJoin = LineJoin.Round };
             canvas.FillPolygon(fill, shape);
             canvas.DrawPolygon(line, shape);
         }
@@ -185,10 +188,12 @@ sealed class Pointer : IDisposable
 
     void Label()
     {
-        using var font = new Font("Segoe UI", 15 * _scale, GraphicsUnit.Pixel);
+        Rectangle area = System.Windows.Forms.Screen.FromPoint(At).WorkingArea;
+        int width = Math.Max(1, Math.Min((int)(330 * _scale), area.Width - (int)(34 * _scale)));
+        using var font = new Font("Segoe UI", 15 * _scale * Malysh.Win.TextScale / 100, GraphicsUnit.Pixel);
         SizeF text;
         using (var probe = new Bitmap(1, 1))
-        using (Graphics ruler = Graphics.FromImage(probe)) text = ruler.MeasureString(_text, font, (int)(330 * _scale));
+        using (Graphics ruler = Graphics.FromImage(probe)) text = ruler.MeasureString(_text, font, width);
         float pad = 10 * _scale;
         using var picture = new Bitmap((int)Math.Ceiling(text.Width + 2 * pad), (int)Math.Ceiling(text.Height + 1.4f * pad), PixelFormat.Format32bppPArgb);
         using (Graphics canvas = Graphics.FromImage(picture))
@@ -196,9 +201,9 @@ sealed class Pointer : IDisposable
             canvas.SmoothingMode = SmoothingMode.AntiAlias;
             canvas.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             using GraphicsPath shape = Round(new RectangleF(1, 1, picture.Width - 3, picture.Height - 3), 8 * _scale);
-            using var back = new SolidBrush(Dark);
+            using var back = new SolidBrush(Background);
             using var line = new Pen(Mint, 1.5f * _scale);
-            using var ink = new SolidBrush(Light);
+            using var ink = new SolidBrush(SystemInformation.HighContrast ? SystemColors.WindowText : Light);
             canvas.FillPath(back, shape);
             canvas.DrawPath(line, shape);
             canvas.DrawString(_text, font, ink, new RectangleF(pad, 0.7f * pad, text.Width + 1, text.Height + 1));
@@ -217,7 +222,7 @@ sealed class Pointer : IDisposable
         y = Math.Max(area.Top + gap, y);
         // Рамка вокруг целого окна: подпись внутри него, ближе к низу.
         if (around is { } box && y < box.Bottom && y + size.Height > box.Top) y = Math.Min(box.Bottom, area.Bottom) - size.Height - 4 * gap;
-        _label.Move(new Point(x, y));
+        _label.Move(new Point(x, Math.Max(area.Top + gap, y)));
     }
 
     static GraphicsPath Round(RectangleF box, float radius)

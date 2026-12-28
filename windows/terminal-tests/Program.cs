@@ -9,6 +9,8 @@ using Tropo.Terminal;
 
 // Проверки логики без окна и без изменений в системе. Код выхода: сколько проверок не прошло.
 if (args.Length > 3 && args[0] == "--shlyuz") return GateTests.Live(args);
+if (args.Length == 1 && args[0] is "--pairs" or "--pairs-holdout") return KnopkiTests.Ambiguity(args[0] == "--pairs-holdout");
+if (args.Length == 1 && args[0] is "--train" or "--holdout") return KnopkiTests.Measure(args[0] == "--holdout");
 string folder = Path.Combine(Path.GetTempPath(), "tropo-terminal-" + Guid.NewGuid().ToString("N"));
 string file = Path.Combine(folder, "journal.jsonl");
 int failed = 0, passed = 0;
@@ -792,6 +794,16 @@ Check("два окна: замок только на время дела, а м�
 });
 
 MalyshTests.Run(Check, folder);
+StolTests.Run(Check);
+KnopkiTests.Run(Check);
+Check("омонимы, поля и опасные продолжения", KnopkiTests.CaptionSafety);
+OknaTests.Run(Check);
+OblakoTests.Run(Check);
+TerminalChecks.Run(Check, folder);
+UpdateChecks.Run(Check, folder);
+DiagnosisChecks.Run(Check);
+PhraseChecks.Run(Check);
+Tropo.Terminal.Tests.VoiceChecks.Run(Check);
 GateTests.Run(Check, folder, (gate, answers) =>
 {
     var screen = new FakeScreen(answers);

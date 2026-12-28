@@ -3,4 +3,6 @@
   <Project Path="tests/Tests.csproj" />
   <Project Path="terminal/Tropo.csproj" />
   <Project Path="terminal-tests/TerminalTests.csproj" />
+  <Project Path="e2e/Poligon/Poligon.csproj" />
+  <Project Path="e2e/Proba/Proba.csproj" />
 </Solution>

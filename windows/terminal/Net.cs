@@ -23,7 +23,7 @@ public sealed class Card
     public string ManualDns = "", AutoDns = "";
 }
 
-public enum Answer { None, Ok, Login }
+public enum Answer { None, Ok, Login, ProxyLogin }
 
 /// <summary>Что видно про интернет. Заполняет <see cref="NetLook"/>, решает <see cref="NetDoctor"/>.</summary>
 public sealed class NetFacts
@@ -58,6 +58,7 @@ public sealed class NetDoctor
             return new("Интернет работает: проверочная страница Windows открылась."
                 + (f.Dns || f.Through ? "" : " Но имена сайтов находятся с перебоями: DNS роутера или провайдера отвечает не всегда.")
                 + " Если не открывается один сайт, дело в нём самом.", well: true);
+        if (f.Web == Answer.ProxyLogin) return new(NetworkWait.ProxyLogin);
         if (live == null && f.Web != Answer.Ok) return NoLink(f);
         if (f.Web == Answer.Login || f.Direct == Answer.Login)
             return new("Сеть просит войти: так бывает в кафе, гостинице или когда кончились деньги у провайдера.", window: Window.Login);
@@ -253,8 +254,9 @@ static class NetLook
 
     public static NetFacts Read(Change services, Change proxy)
     {
-        var facts = new NetFacts { Cards = Cards(), Proxy = proxy.Read("user") == Proxy.On, AddressService = services.Read(Services.Address) };
-        facts.Vpn = NetworkInterface.GetAllNetworkInterfaces()
+        var (cards, live) = Adapters();
+        var facts = new NetFacts { Cards = cards, Proxy = proxy.Read("user") == Proxy.On, AddressService = services.Read(Services.Address) };
+        facts.Vpn = live
             .Where(n => n.OperationalStatus == OperationalStatus.Up && facts.Cards.All(c => !Same(c.Id, n.Id)))
             .Where(n => n.NetworkInterfaceType == NetworkInterfaceType.Ppp
                 || Regex.IsMatch(n.Name + " " + n.Description, @"vpn|wireguard|wintun|\btap\b|tap-|openvpn|tailscale", RegexOptions.IgnoreCase))
@@ -265,7 +267,12 @@ static class NetLook
         Task<Answer> web = Task.Run(() => Open(system));
         Task<Answer> direct = facts.Proxy ? Task.Run(() => Open(null)) : web;
         // Одна проба сломалась или зависла: остальные всё равно пригодятся.
-        try { Task.WaitAll(new Task[] { dns, web, direct, through }, TimeSpan.FromSeconds(12)); }
+        try
+        {
+            Task[] tests = { dns, web, direct, through };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < 12 && !Task.WaitAll(tests, 100)) NetworkWait.Check();
+        }
         catch (AggregateException) { }
         facts.Dns = Got(dns);
         facts.Through = Got(through);
@@ -279,16 +286,43 @@ static class NetLook
     /// <summary>После включения карты роутер отвечает не сразу.</summary>
     public static void WaitForAddress()
     {
-        for (int i = 0; i < 20 && !Cards().Any(c => c.Linked && c.Address && c.Gateway); i++) Thread.Sleep(1000);
-        Thread.Sleep(1000);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i <= 20; i++)
+        {
+            int left = 21000 - (int)clock.ElapsedMilliseconds;
+            if (left <= 0) return;
+            bool ready = i == 20 || NetworkWait.Run(Adapters, left).Cards.Any(c => c.Linked && c.Address && c.Gateway);
+            for (int tick = 0; tick < 10; tick++)
+            {
+                NetworkWait.Check();
+                Thread.Sleep(100);
+            }
+            if (ready) return;
+        }
     }
 
-    static List<Card> Cards()
+    static int readingCards;
+
+    // После тайм-аута Windows может продолжать чтение в рабочем потоке.
+    // Освобождаем место только тогда, когда само чтение закончилось.
+    internal static T ReadCardsOnce<T>(Func<T> read)
+    {
+        if (Interlocked.Exchange(ref readingCards, 1) != 0)
+            throw new TropoException("Windows ещё проверяет сетевые карты. Подожди немного.");
+        try { return read(); }
+        finally { Interlocked.Exchange(ref readingCards, 0); }
+    }
+
+    static (List<Card> Cards, NetworkInterface[] Live) Adapters() => ReadCardsOnce(ReadCards);
+
+    static (List<Card> Cards, NetworkInterface[] Live) ReadCards()
     {
         var cards = new List<Card>();
         NetworkInterface[] live = NetworkInterface.GetAllNetworkInterfaces();
         using var search = new ManagementObjectSearcher("SELECT GUID, NetConnectionID, NetConnectionStatus, ConfigManagerErrorCode, PNPDeviceID FROM Win32_NetworkAdapter WHERE PhysicalAdapter = TRUE");
-        foreach (ManagementBaseObject row in search.Get())
+        using ManagementObjectCollection rows = search.Get();
+        foreach (ManagementBaseObject row in rows)
+        using (row)
         {
             string id = row["GUID"] as string ?? "", device = row["PNPDeviceID"] as string ?? "";
             // Bluetooth и карты виртуальных машин Windows тоже зовёт настоящими.
@@ -311,7 +345,7 @@ static class NetLook
             }
             cards.Add(card);
         }
-        return cards;
+        return (cards, live);
     }
 
     static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
@@ -330,7 +364,8 @@ static class NetLook
     static T One<T>(string query, Func<ManagementObject, T> body)
     {
         using var search = new ManagementObjectSearcher(query);
-        using ManagementObject? row = search.Get().Cast<ManagementObject>().FirstOrDefault();
+        using ManagementObjectCollection rows = search.Get();
+        using ManagementObject? row = rows.Cast<ManagementObject>().FirstOrDefault();
         return row == null ? throw new TropoException("Этой сетевой карты в компьютере сейчас нет.") : body(row);
     }
 
@@ -350,7 +385,12 @@ static class NetLook
             int read = reader.ReadBlock(start, 0, start.Length);
             return new string(start, 0, read) == Text ? Answer.Ok : Answer.Login;
         }
-        catch (Exception e) when (e is WebException or IOException) { return Answer.None; }
+        catch (WebException e)
+        {
+            using var response = e.Response as HttpWebResponse;
+            return response?.StatusCode == HttpStatusCode.ProxyAuthenticationRequired ? Answer.ProxyLogin : Answer.None;
+        }
+        catch (IOException) { return Answer.None; }
     }
 
     /// <summary>Спрашивает DNS мимо памяти Windows, иначе мёртвый DNS не заметить.</summary>

@@ -132,7 +132,7 @@ public static partial class Permit
     /// <summary>Адрес, который печатают в адресную строку. Обычный поиск или другое поле: пусто.</summary>
     public static string Typed(Thing? focus, string text)
     {
-        if (focus == null || !Bar.IsMatch(focus.Name)) return "";
+        if (focus == null || focus.Rename && Is(focus.Program, "explorer") || !Bar.IsMatch(focus.Name)) return "";
         text = text.Trim();
         string host = Regex.Replace(text, @"^https?://", "", Any).Split('/', '?', '#', ':')[0].ToLowerInvariant();
         // «192.168.0.1», «localhost:3000» и «router/» браузер тоже откроет как адрес.
@@ -140,24 +140,34 @@ public static partial class Permit
         return text.Contains("://") || home || Phrases.IsSite(host) ? text : "";
     }
 
+    // Исключения относятся только к командам. Поля ввода проверяем как раньше.
+    static readonly Regex Ordinary = new(@"\A\s*(?:" + Regex.Replace(CaptionData.Ordinary, @"\r?\n *", "") + @")(?:…|\.\.\.)?\s*\z", Any);
+
+    static bool Restricted(string name, bool field = false)
+    {
+        if (name.IndexOf('&') >= 0 && Restricted(name.Replace("&", ""), field)) return true;
+        if (field) return Secret.IsMatch(name);
+        return (Secret.IsMatch(name) || Human.IsMatch(name) || Agent.IsMatch(name)) && !Ordinary.IsMatch(name);
+    }
+
     /// <summary>Нажать на то, что программа сама назвала.</summary>
     public static Verdict Click(View view, Thing thing, Rectangle screen, bool twice = false)
     {
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
-        if (thing.Program.Equals(Settings, StringComparison.OrdinalIgnoreCase))
+        if (view.Surface != Surface.Window && (twice || !Stol.Allowed(view, thing))) return Verdict.No("Здесь нажимаю только пункты создания папки или скрытия поиска.");
+        if (Tuner(thing.Program))
         {
-            // Переключатели в настройках Windows меняют её сразу и без «отмени»: там правило старое, только разделы.
-            try { Press(thing, view.Things, screen); }
-            catch (StopException e) { return Verdict.No(e.Message); }
-            return Verdict.Go;
+            var tuned = Tune(view, thing, screen);
+            return tuned.Ruling == Ruling.Go ? Language(view, thing) ?? tuned : tuned;
         }
         // Щелчок в поле сам ничего не делает, а подсказка в нём бывает «Отправить сообщение…».
         bool reset = Calculator(view) && Reset.IsMatch(thing.Name.Trim());
-        if (!reset && (Secret.IsMatch(thing.Name) || !(thing.Kind is "Edit" or "Document") && (Human.IsMatch(thing.Name) || Agent.IsMatch(thing.Name))))
+        if (!reset && Restricted(thing.Name, thing.Kind is "Edit" or "Document"))
             // Длинная надпись это чаще заголовок: «Как удалить лишнее с диска». Решит человек.
             return thing.Name.Split(' ').Length > 5 && !Secret.IsMatch(thing.Name) ? Verdict.Ask($"Нажать «{Short(thing.Name)}»?") : Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
         if (Nod.IsMatch(thing.Name)) return Consent(view, thing.Name);
         if (thing.Box.Width <= 0 || thing.Box.Height <= 0 || !screen.IntersectsWith(thing.Box)) return Verdict.Fix($"«{Short(thing.Name)}» не видно на экране.");
+        if (!reset && Language(view, thing) is { } question) return question;
         // Двойной щелчок в Проводнике запускает что угодно, а расширение файла там часто спрятано.
         if (twice && Is(view.Exe, "explorer")) return Verdict.Ask($"Открыть «{Short(thing.Name)}»?");
         if (string.IsNullOrWhiteSpace(thing.Name) && !Writable.Contains(thing.Kind)) return Verdict.Ask("");
@@ -170,27 +180,64 @@ public static partial class Permit
     public static Verdict Point(View view, Thing? under, string what, Rectangle screen, bool twice = false)
     {
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
-        if (Human.IsMatch(what) || Secret.IsMatch(what) || Agent.IsMatch(what)) return Verdict.No($"«{Short(what)}» нажимаешь только ты.");
-        if (under != null && Pressable.Contains(under.Kind) && under.Name.Trim() != "") return Click(view, under, screen, twice);
-        if (under != null && (Human.IsMatch(under.Name) || Agent.IsMatch(under.Name))) return Verdict.No($"«{Short(under.Name)}» нажимаешь только ты.");
-        if (view.Exe.Equals(Settings, StringComparison.OrdinalIgnoreCase)) return Verdict.No($"В окне «{Text.Settings}» нажимаю только разделы.");
+        if (view.Surface != Surface.Window) return Verdict.Fix("Здесь только blank или click по номеру пункта меню.");
+        if (Restricted(what)) return Verdict.No($"«{Short(what)}» нажимаешь только ты.");
+        if (under != null && Pressable.Contains(under.Kind) && (under.Name.Trim() != "" || Tuner(under.Program))) return Click(view, under, screen, twice);
+        if (under != null && Label(view, under) is { } label) return label;
+        if (Tuner(view.Exe)) return Verdict.Fix($"В окне «{Text.Settings}» нажимаю только то, что есть в списке.");
         return Verdict.Ask(what == "" ? "Нажать сюда? Программа не говорит, что здесь." : $"Нажать сюда? Мне кажется, это «{Short(what)}», а сама программа не говорит, что здесь.");
     }
+
+    /// <summary>
+    /// Щёлкаем в середину названной кнопки, а нажмётся то, что лежит сверху. Из двух решений берём то, что строже.
+    /// </summary>
+    public static Verdict Atop(View view, Thing now, Thing? over, Verdict verdict, Rectangle screen, bool twice)
+    {
+        if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        if (view.Surface != Surface.Window && (over == null || !Stol.Allowed(view, over) || Same(over) != Same(now) || over.Box != now.Box)) return Verdict.Fix("Пункт меню изменился.");
+        if (over == null || Same(over) == Same(now) || verdict.Ruling == Ruling.No) return verdict;
+        if (!Pressable.Contains(over.Kind)) return over.Name != now.Name && Label(view, over) is { } label ? label : verdict;
+        Verdict real = Click(view, over, screen, twice);
+        return real.Ruling == Ruling.No || verdict.Ruling == Ruling.Go ? real : verdict;
+    }
+
+    /// <summary>Надпись без своей кнопки: «Удалить», «Купить». Такое нажимает человек.</summary>
+    static Verdict? Label(View view, Thing t) => Restricted(t.Name) ? Verdict.No($"«{Short(t.Name)}» нажимаешь только ты.") : Language(view, t);
 
     public static bool Calculator(View view) => Is(view.Exe, "calculatorapp") || Is(view.Exe, "calculator");
     /// <summary>В калькуляторе это сброс примера, а не удаление. Память и журнал там чистит только человек.</summary>
     static readonly Regex Reset = new("^(?:очистить(?: запись)?|clear(?: entry)?)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex Sum = new(@"^[\d .,+*/%()=-]{1,200}$", RegexOptions.CultureInvariant);
 
+    static readonly Regex Device = new(@"\A(?:CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|\z)", Any);
+
+    static Verdict FileName(Thing focus, string text)
+    {
+        if (text.Length < 1 || text.Length > 100 || text.Any(c => char.IsControl(c) || "\\/:*?\"<>|".IndexOf(c) >= 0)
+            || text[0] == ' ' || text[0] == '.' || text[text.Length - 1] == ' ' || text[text.Length - 1] == '.')
+            return Verdict.Fix("Имя: 1–100 знаков, без \\ / : * ? \" < > | и управляющих знаков. По краям нельзя пробел и точку.");
+        if (Device.IsMatch(text)) return Verdict.Fix("Это имя устройства Windows. Выбери другое имя.");
+        if (Runs.IsMatch(text)) return Verdict.No("Имена программ и скриптов не задаю.");
+        string extension = Regex.Match(focus.Text, @"\.[^.]+\z").Value;
+        if (extension != "" && !text.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            return Verdict.Fix($"Сохрани расширение «{Short(extension)}» в конце имени.");
+        return Verdict.Go;
+    }
+
     public static Verdict Type(View view, Thing? focus, string text)
     {
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
+        if (view.Surface != Surface.Window && (view.Surface != Surface.Desktop || view.Step != Step.Folder || !Is(view.Exe, "explorer")
+            || focus is not { Can: true } || focus.Program != view.Exe)) return Verdict.No("Печатаю только имя новой папки.");
         // Поля у калькулятора нет, он слушает клавиши весь. Пример из цифр и знаков там ничего испортить не может.
         if (Calculator(view)) return Sum.IsMatch(text) ? Verdict.Go : Verdict.Fix("В калькулятор печатаю только пример: цифры и знаки, например 12*34=");
         if (focus == null || !Writable.Contains(focus.Kind)) return Verdict.Fix("Курсор не стоит в поле для текста. Сначала нажми в поле.");
         if (focus.Password || Secret.IsMatch(focus.Name)) return Verdict.No("Здесь спрашивают пароль или ключ. Введи его сам.");
+        if (Is(view.Exe, "explorer")) return focus.Naming && Is(focus.Program, "explorer")
+            ? FileName(focus, text) : Verdict.No("В Проводнике и на рабочем столе печатаю только в поле переименования.");
         if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды пишешь только ты.");
-        if (Is(view.Exe, "explorer")) return Verdict.No("В Проводнике и на рабочем столе не печатаю: там строка запускает программы.");
+        if (Tuner(view.Exe) && text.Contains("\n")) return Verdict.Fix($"В окне «{Text.Settings}» печатаю одну строку, без Enter.");
+        if (Tuner(view.Exe) && text != "" && text.Length <= 3000 && !text.Any(char.IsControl) && !Scheme.IsMatch(text) && Field(view, focus, $"Напечатать «{Short(text)}» в поле «{Short(focus.Name)}» окна «{Text.Settings}»?") is { } closed) return closed;
         if (text == "" || text.Length > 3000 || text.Any(c => char.IsControl(c) && c != '\n')) return Verdict.Fix("Такое не печатаю: до 3000 обычных знаков.");
         if (Scheme.IsMatch(text)) return Verdict.No("Такой адрес не печатаю.");
         if (Saving.IsMatch(focus.Name))
@@ -206,24 +253,31 @@ public static partial class Permit
 
     public static Verdict Key(View view, Thing? focus, string key, bool copied)
     {
+        if (view.Surface != Surface.Window && !(view.Surface == Surface.Desktop && view.Step == Step.Folder && key == "ctrl+a" && focus is { Naming: true })) return Verdict.No("Здесь работаю мышью.");
         if (!Grip.Keys.ContainsKey(key)) return Verdict.Fix("Такую клавишу не нажимаю. Можно: " + string.Join(", ", Grip.Keys.Keys) + ".");
         bool text = focus != null && Writable.Contains(focus.Kind);
         if (key == "ctrl+v" && !copied) return Verdict.Fix("В буфере лежит то, что копировал человек. Вставляю только своё: сначала ctrl+c.");
+        if (key == "ctrl+v" && focus == null) return Verdict.Fix("Не вижу, куда вставлять. Сначала нажми в поле.");
+        if (key == "ctrl+v" && Bar.IsMatch(focus!.Name)) return Verdict.Fix("Адрес печатаю, а не вставляю: type.");   // напечатанный адрес проверяется, вставленный нет
         if (key == "delete" && !text) return Verdict.No("Вне текста удаляешь только ты.");
+        if (Is(view.Exe, "explorer") && (key == "ctrl+v" || text && key is "delete" or "backspace" or "space")) return Verdict.Fix("В Проводнике имя пишу только целиком: type.");
         if (key is "ctrl+z" or "ctrl+y" && Is(view.Exe, "explorer")) return Verdict.No("В Проводнике это отменило бы то, что делал с файлами человек.");
+        if (Tuner(view.Exe) && !key.StartsWith("ctrl", StringComparison.Ordinal) && focus?.Kind != "Edit") return Tune(view, focus, key);   // список значений здесь не поле: стрелка в нём уже меняет Windows
+        if (Tuner(view.Exe) && text && key is "delete" or "backspace" or "space" or "ctrl+v" or "ctrl+x" or "ctrl+z" or "ctrl+y"
+            && Field(view, focus!, $"Изменить поле «{Short(focus!.Name)}» в окне «{Text.Settings}»?") is { } closed) return closed;
         if (key is not ("enter" or "space")) return Verdict.Go;
         if (Page(view) is { Length: > 0 } secret) return Verdict.No(secret);
         if (key == "space" && text) return Verdict.Go;
-        if (view.Exe.Equals(Settings, StringComparison.OrdinalIgnoreCase)) return Verdict.No($"В окне «{Text.Settings}» клавишами не нажимаю.");
+        if (Tuner(view.Exe)) return Verdict.Fix($"В окне «{Text.Settings}» нажимаю мышью: click.");
         if (Is(view.Exe, "explorer")) return Verdict.Fix("В Проводнике Enter открывает что угодно. Нажми двойным щелчком, я спрошу человека.");
         if (Messengers.Contains(Program(view.Exe))) return Verdict.No("Здесь Enter отправляет людям. Это только ты.");
         if (focus == null || focus.Name.Trim() == "") return Verdict.Ask($"Нажать {(key == "enter" ? "Enter" : "пробел")}? Программа не говорит, что от этого будет.");
         if (Shell.IsMatch(focus.Name)) return Verdict.No("Это строка для команд. Команды запускаешь только ты.");
         if (text) return Compose.IsMatch(focus.Name) ? Verdict.No($"В поле «{Short(focus.Name)}» Enter отправляет написанное. Это только ты.")
             : focus.Lines || Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name) ? Verdict.Go
-            : Verdict.Ask($"Нажать Enter в поле «{Short(focus.Name)}»? Форма или сайт может сразу отправить написанное.");
+            : Verdict.Ask(Saving.IsMatch(focus.Name) ? "Enter в поле имени файла может сохранить файл. Нажать?" : $"Нажать Enter в поле «{Short(focus.Name)}»? Форма или сайт может сразу отправить написанное.");
         if (Nod.IsMatch(focus.Name)) return Consent(view, focus.Name);
-        return Human.IsMatch(focus.Name) || Secret.IsMatch(focus.Name) || Agent.IsMatch(focus.Name) ? Verdict.No($"«{Short(focus.Name)}» нажимаешь только ты.") : Verdict.Go;
+        return Restricted(focus.Name) ? Verdict.No($"«{Short(focus.Name)}» нажимаешь только ты.") : Language(view, focus) ?? Verdict.Go;
     }
 
     static string Short(string text) => text.Length > 60 ? text.Substring(0, 60) + "…" : text;

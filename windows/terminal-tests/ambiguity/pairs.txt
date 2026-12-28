@@ -1,0 +1,40 @@
+Входящие|Все входящие|Входящие письма|Папка входящих|Показать входящие|Входящие сообщения|Непрочитанные входящие|Входящие вызовы|Входящие документы|Входящие запросы
+Аудиовход|Линейный вход|Вход микрофона|Входной сигнал|Входные данные|Входной уровень|Вход HDMI|Входное устройство|Уровень входа|Входной файл
+Перевод текста|Перевести страницу|Перевести выделенное|Перевести на русский|Язык перевода|Автоперевод|Показать перевод текста|Переводчик|Перевести документ|Перевести с английского
+Перевод строки|Перевод субтитров|Машинный перевод|Перевести слово|Перевести фразу|Перевести текст на немецкий|Перевести сайт|Перевести в верхний регистр|Перевести в нижний регистр|Перевести в спящий режим
+Отправить в архив|Отправить файл в архив|Отправить на задний план|Отправить назад|Отправленные|Отправленные письма|Отправитель|По отправителю|Показать отправителя|Адрес отправителя
+Числовой формат|Буквенный формат|Формат числа|Формат ячеек|Формат текста|Формат даты|Формат времени|Формат абзаца|Формат страницы|Формат шрифта
+Форматирование текста|Формат по образцу|Условное форматирование|Форматировать код|Форматировать выделение|Форматировать ячейки|Форматировать таблицу|Форматировать абзац|Форматирование символов|Панель форматирования
+Формат файла|Формат видео|Формат изображения|Формат бумаги|Формат вывода|Копировать формат|Вставить форматирование|Общий формат|Денежный формат|Текстовый формат
+Информация|Сведения об информации|Информация о файле|Информация о системе|Информация о программе|Информационная панель|Информационное окно|Трансформация|Трансформировать|Информация о документе
+Разрешение экрана|Разрешение видео|Разрешение изображения|Высокое разрешение|Разрешение печати|Разрешение дисплея|Удалённые элементы|Удалённые письма|Недавно удалённые|Папка удаленных
+Сброс масштаба|Сброс фильтра|Сбросить масштаб|Сбросить фильтры|Сбросить вид|Сбросить поворот|Сбросить цвет|Сбросить выделение|Сбросить сортировку|Сбросить панорамирование
+Очистить поиск|Очистить поле поиска|Очистить фильтр|Очистить выделение|Очистить форматирование|Очистить строку поиска|Найти и заменить|Поиск и замена|Автозамена|Параметры автозамены
+Оформление|Тема оформления|Цветовое оформление|Оформление страницы|Оформление текста|Оформление окна|Настройки оформления|Оформление слайда|Варианты оформления|Оформление диаграммы
+Установить масштаб|Установить шрифт по умолчанию|Установить отступ|Установить закладку|Установить маркер|Установить флажок|Установить цвет|Установить ширину|Предустановки|Предустановленные стили
+Выйти из полноэкранного режима|Выйти из режима чтения|Выйти из режима просмотра|Войти в полноэкранный режим|Войти в режим чтения|Вывести на экран|Вывести на печать|Ключевые слова|Добавить ключевое слово|По ключевым словам
+Pin|Pin tab|Pin to taskbar|Pin to Start|Pin to Quick access|Pin window|Pin this page|Pin pane|Pin folder|Pin to top
+Subscript|Subscript text|Toggle subscript|Subscript and superscript|Subscripts|Insert subscript|Subscript style|Subscript size|Subscript position|Subscript offset
+Border|Borders|Page borders|Border color|Bottom border|No border|Outside borders|Border width|Border style|Borderless
+Sort order|Ascending order|Descending order|Reverse order|Reorder tabs|Reorder pages|Selection order|Tab order|Layer order|Reading order
+Recorder|Sound recorder|Voice recorder|Screen recorder|Audio recorder|Order by name|Order by date|Ordered list|Unordered list|Reorder columns
+Number format|Letter format|Cell format|Format cells|Format text|Date format|Time format|Format page|Format paragraph|Format painter
+Formatting|Conditional formatting|Formatting marks|Copy formatting|Paste formatting|Format code|Format selection|Format table|Format document|Format chart
+File format|Image format|Video format|Output format|Format shape|Text formatting|Autoformat|Format axis|Format background|Currency format
+Information|File information|System information|More information|Information panel|Information about updates|Transformation|Transformations|Information bar|Document information
+Reset zoom|Reset view|Reset rotation|Reset filter|Reset filters|Reset layout|Reset position|Reset color|Reset scale|Reset angle
+Preset|Presets|Audio presets|Color presets|Brush presets|Preset manager|Clear search|Clear filter|Clear selection|Clear formatting
+Send to back|Send backward|Send backwards|Send to archive|Send file to archive|Sender|Sort by sender|Sender address|Sender name|Show sender
+Key bindings|Key mapping|Shortcut key|Key signature|Key frame|Key frames|Insert key frame|Function key|Enter key|Key shortcuts
+Block quote|Block selection|Block indent|Code block|Insert block|Select block|Find and replace|Search and replace|Replace dialog|Replace tab
+Run time|Run slideshow|Run spell check|Run animation|Run preview|Call history|Call log|Call duration|Call stack|Call settings
+Вход|Вход в аккаунт|Войти в почту|Войти как гость|Регистрация|Разрешить доступ|Согласен|Принять условия|Подтвердить вход|Войти через Google
+Перевести 500 рублей|Перевод денег|Перевести на карту|Перевести средства|Денежный перевод|Перевод на счёт|Перевести другу|Перевести 100 USD|Перевод по номеру|Перевести текст и оплатить
+Отправить письмо|Отправить файл другу|Отправить архив|Отправить сообщение|Отправить ответ|Отправить на сервер|Опубликовать запись|Ответить всем|Позвонить|Поделиться ссылкой
+Форматировать диск|Форматирование раздела|Форматировать флешку|Формат диска|Очистить диск|Сбросить всё|Сброс настроек|Удалить входящие|Стереть данные|Очистить корзину
+Оформить заказ|Оплатить подписку|Купить файл|Подписка|Установить приложение|Введите пароль|ПИН-код|Ключ доступа|Вывести деньги|Заблокировать пользователя
+PIN code|Enter PIN|Change PIN|PIN settings|Password|Access key|Sign in|Log in|Register account|Accept terms
+Subscribe|Subscription|Place order|Preorder|Buy now|Pay now|Purchase|Checkout|Donate|Transfer money
+Send message|Send file|Send archive|Reply all|Post|Publish page|Share folder|Call now|Submit form|Send to Alice
+Format disk|Format drive|Format volume|Format partition|Delete preset|Remove border|Erase data|Wipe device|Reset PC|Clear history
+Install update|Run installer|Open file|Confirm order|Withdraw funds|Book now|Replace file|Sign out|Restart|Shut down

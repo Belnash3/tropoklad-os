@@ -25,6 +25,17 @@ public sealed class Gauge
     public int Warm { get; }
     public int Hot { get; }
     public int Lit => Load is { } load ? Math.Max(load > 0 ? 1 : 0, (int)Math.Round(load / 10.0)) : 0;
+
+    internal static bool Same(List<Gauge> a, List<Gauge> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            Gauge x = a[i], y = b[i];
+            if (x.Title != y.Title || x.Load != y.Load || x.Heat != y.Heat || x.Warm != y.Warm || x.Hot != y.Hot) return false;
+        }
+        return true;
+    }
 }
 
 /// <summary>
@@ -53,7 +64,8 @@ sealed class Gauges
             try
             {
                 var drive = new DriveInfo(root);
-                full = (int)Math.Round(100.0 * (drive.TotalSize - drive.TotalFreeSpace) / drive.TotalSize);
+                long total = drive.TotalSize;
+                full = (int)Math.Round(100.0 * (total - drive.TotalFreeSpace) / total);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             int? heat = DiskHeat(root.TrimEnd('\\'));

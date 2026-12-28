@@ -114,7 +114,14 @@ static class SoundLook
         facts.Disabled = Audio.Count(2);
         facts.Unplugged = Audio.Count(8);
         using var cards = new ManagementObjectSearcher("SELECT ConfigManagerErrorCode FROM Win32_SoundDevice");
-        facts.CardOff = cards.Get().Cast<ManagementBaseObject>().Any(c => Convert.ToInt32(c["ConfigManagerErrorCode"]) == 22);
+        using ManagementObjectCollection rows = cards.Get();
+        foreach (ManagementBaseObject row in rows)
+        using (row)
+        {
+            if (Convert.ToInt32(row["ConfigManagerErrorCode"]) != 22) continue;
+            facts.CardOff = true;
+            break;
+        }
         return facts;
     }
 }
@@ -131,7 +138,9 @@ static class Audio
         var all = (IMMDeviceEnumerator)new MMDeviceEnumerator();
         try
         {
-            if (all.GetDefaultAudioEndpoint(0, 1, out IMMDevice device) != 0) return ("", "");
+            int result = all.GetDefaultAudioEndpoint(0, 1, out IMMDevice device);
+            if (result == unchecked((int)0x80070490)) return ("", ""); // Нет устройства.
+            Check(result);
             Check(device.GetId(out string id));
             return (id, Name(device));
         }
@@ -143,7 +152,7 @@ static class Audio
         var all = (IMMDeviceEnumerator)new MMDeviceEnumerator();
         try
         {
-            if (all.EnumAudioEndpoints(0, state, out IMMDeviceCollection list) != 0) return 0;
+            Check(all.EnumAudioEndpoints(0, state, out IMMDeviceCollection list));
             Check(list.GetCount(out int count));
             return count;
         }

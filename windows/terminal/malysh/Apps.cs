@@ -61,6 +61,17 @@ public sealed class Apps
         }
     }
 
+    /// <summary>Для голоса берём названия без путей и только подтверждённые русские имена.</summary>
+    internal (string[] Names, string[] Aliases) VoiceNames()
+    {
+        List<App> list = List;
+        string[] names = list.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] aliases = Known.Where(pair => pair.Value.Any(id =>
+            list.Any(a => a.Id.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0)))
+            .Select(pair => pair.Key).ToArray();
+        return (names, aliases);
+    }
+
     /// <summary>Одна: точно она. Несколько: выбирает человек.</summary>
     public List<App> Find(string wish)
     {
@@ -112,10 +123,11 @@ public sealed class Apps
             }
             catch (Exception e) when (e is COMException or TargetInvocationException or InvalidCastException or MissingMemberException or ArgumentNullException) { }
         });
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        thread.Join(15000);
-        return found;
+        // Если Пуск завис, его поток ещё может дописывать список.
+        return thread.Join(15000) ? found : new List<App>();
     }
 
     public static void Start(App app)

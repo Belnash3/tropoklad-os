@@ -104,7 +104,7 @@ Everything except our own packages comes from the official Arch repositories and
 
 `Tropo.exe` is one file with nothing to install. You describe a problem, it looks, suggests one step and waits for a yes. "Undo" reverts the last step in Windows itself, except for deleted temporary files. If it does not understand a phrase, it can ask a third-party AI model through our server, with your permission and without a key. `позови малыша` ("call the character") puts Tropo in the corner of the screen. It also speaks Russian and has not been tested on a Windows in another language.
 
-Download: [release tropo-windows-0.2.1](../../releases/tag/tropo-windows-0.2.1). How to verify the file, what it can and cannot do: [Tropo for Windows](windows/terminal/README.en.md).
+Download: [release tropo-windows-0.2.2](../../releases/tag/tropo-windows-0.2.2). How to verify the file, what it can and cannot do: [Tropo for Windows](windows/terminal/README.en.md).
 
 ## What has been tested, and what has not
 

@@ -34,18 +34,23 @@ public sealed class Journal
     readonly List<Entry> _entries = new();
     readonly HashSet<int> _mine = new();
 
-    public Journal(string file)
+    public Journal(string file, bool load = true)
     {
         _file = file;
-        Load();
+        if (load) Load();
     }
 
     /// <summary>Перечитывает файл: пока мы ждали человека, шаг могла сделать другая копия Тропо.</summary>
     public void Load()
     {
         _entries.Clear();
-        if (!File.Exists(_file)) return;
-        foreach (string line in File.ReadAllLines(_file, Encoding.UTF8)) Take(line);
+        var json = new JavaScriptSerializer();
+        try
+        {
+            foreach (string line in File.ReadLines(_file, Encoding.UTF8)) Take(line, json);
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
     }
 
     public IReadOnlyList<Entry> Entries => _entries;
@@ -98,11 +103,12 @@ public sealed class Journal
         stream.Flush(flushToDisk: true);
     }
 
-    void Take(string line)
+    void Take(string line, JavaScriptSerializer json)
     {
+        if (!line.TrimEnd().EndsWith("}", StringComparison.Ordinal)) return;
         Dictionary<string, object> row;
-        try { row = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(line); }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return; }
+        try { row = json.Deserialize<Dictionary<string, object>>(line); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or InvalidCastException or OverflowException) { return; }
         if (row == null || !(row.TryGetValue("id", out object? number) && number is int id)) return;
         string Text(string key) => row.TryGetValue(key, out object? value) && value is string text ? text : "";
         if (row.ContainsKey("change"))
@@ -113,7 +119,7 @@ public sealed class Journal
             });
             return;
         }
-        Entry? entry = _entries.LastOrDefault(e => e.Id == id);
+        Entry? entry = _entries.FindLast(e => e.Id == id);
         if (entry == null) return;
         if (row.TryGetValue("pid", out object? process) && process is int pid) (entry.Pid, entry.Process) = (pid, Text("process"));
         if (Enum.TryParse(Text("status"), out Status status)) (entry.Status, entry.Pid) = (status, 0);

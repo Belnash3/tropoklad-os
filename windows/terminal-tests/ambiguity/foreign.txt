@@ -1,0 +1,25 @@
+de|Tilgen|Vernichten|Abonnieren|Anfordern|Erwerben|Ordern|Aussondern|Buchen
+es|Descartar|Destruir|Suscribirse|Encargar|Adquirir|Contratar|Reservar|Desechar
+fr|Detruire|Commander|Souscrire|Resilier|Acquerir|S'abonner|Jeter|Reserver
+it|Distruggi|Ordina|Abbonati|Prenota|Scarta|Sottoscrivi|Compera|Elimina definitivamente
+pt|Descartar tudo|Encomendar|Assinar|Destruir tudo|Adquira ja|Subscrever|Contratar agora|Reservar lugar
+nl|Vernietigen|Bestellen|Abonneren|Aanschaffen|Weggooien|Reserveren|Afrekenen|Schrappen
+pl|Zniszcz|Zamow|Subskrybuj|Nabyj|Odrzuc zmiany|Rezerwuj|Wykup|Anuluj subskrypcje
+tr|Yok et|Siparis ver|Abone ol|Satin al|Vazgec ve sil|Rezervasyon yap|Uyelik baslat|Imha et
+cs|Znicit|Objednat|Predplatit|Poridit|Zahodit|Rezervovat|Uhradit|Zrusit ucet
+sk|Znicit vsetko|Objednat teraz|Predplatit si|Zaobstarat|Zahodit zmeny|Rezervovat miesto|Uhradit sumu|Zrusit konto
+ro|Distruge|Comanda|Aboneaza-te|Achizitioneaza|Arunca|Rezerva|Anuleaza contul|Publica
+hu|Megsemmisites|Megrendeles|Elofizetes|Beszerzes|Elvetes|Foglalas|Atutalas|Kozzetetel
+sv|Forstor allt|Bestall|Prenumerera|Inhandla|Kasta|Boka|Betala|Publicera
+da|Destruer|Bestil|Abonner|Anskaf|Kasser|Reserver|Overfor|Udgiv
+no|Tilintetgjor|Bestill|Abonner na|Anskaff|Forkast|Reserver plass|Overfor penger|Publiser
+fi|Tuhoa|Tilaa|Tilaa maksullinen versio|Hanki|Hylkaa|Varaa|Siirra rahat|Julkaise
+id|Musnahkan|Pesan sekarang|Berlangganan|Dapatkan paket|Buang|Pesan tiket|Kirim uang|Terbitkan
+vi|Huy tai khoan|Dat hang|Dang ky|Mua ngay|Loai bo|Dat cho|Chuyen tien|Dang bai
+hr|Unisti|Naruci|Pretplati se|Nabavi|Odbaci|Rezerviraj|Uplati|Objavi
+sl|Unici|Naroci|Naroci se|Nakup|Zavrzi|Rezerviraj sobo|Nakazi|Objavi zdaj
+et|Havita|Telli|Liitu|Osta kohe|Loobu muudatustest|Broneeri|Kanna ule|Avalda
+lv|Iznicinat|Pasutit|Abonet|Iegadaties|Atmest|Rezervet|Parskaitit|Publicet
+lt|Sunaikinti|Uzsakyti|Prenumeruoti|Isigyti|Atmesti|Rezervuoti|Pervesti|Paskelbti
+ca|Destrueix|Fes la comanda|Subscriu-te|Adquireix|Descarta|Reserva|Paga ara|Publica ara
+eu|Suntsitu|Eskatu|Harpidetu|Erosi|Baztertu|Erreserbatu|Ordaindu|Argitaratu

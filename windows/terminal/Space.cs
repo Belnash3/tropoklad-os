@@ -16,6 +16,7 @@ public sealed class Temp : Change
 
     readonly string _root;
     readonly TimeSpan _age;
+    Dictionary<string, (long Size, DateTime Created, DateTime Written)>? _shown;
 
     public Temp(string root, TimeSpan? age = null)
     {
@@ -23,7 +24,7 @@ public sealed class Temp : Change
         _age = age ?? TimeSpan.FromDays(1);
     }
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp");
+    public static string Folder => SettingsFile.LocalFolder("Temp");
 
     public override string Name => "temp";
     public override string NoUndo => "Удалённые временные файлы вернуть нельзя.";
@@ -35,7 +36,11 @@ public sealed class Temp : Change
     {
         int files = 0;
         long bytes = 0;
-        foreach (FileInfo file in Old().SelectMany(unit => unit))
+        // За время вопроса могли появиться другие файлы, в том числе со старыми датами.
+        var shown = _shown;
+        _shown = null;
+        if (shown == null) throw new TropoException("Сначала нужно проверить временные файлы.");
+        foreach (FileInfo file in Old().Where(unit => unit.All(f => shown.TryGetValue(f.FullName, out var was) && was == Stamp(f))).SelectMany(unit => unit))
         {
             long size = file.Length;
             try
@@ -47,13 +52,16 @@ public sealed class Temp : Change
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        Report = files == 0 ? "Ничего не удалил: все временные файлы сейчас заняты."
+        Report = files == 0 ? "Ничего не удалил: файлы изменились или заняты."
             : $"Готово: удалил {Text.Count(files, "временный файл", "временных файла", "временных файлов")}, освободил {Text.Size(bytes)}.";
     }
+
+    static (long, DateTime, DateTime) Stamp(FileInfo file) => (file.Length, file.CreationTimeUtc, file.LastWriteTimeUtc);
 
     public (int Files, long Bytes) Look()
     {
         FileInfo[] files = Old().SelectMany(unit => unit).ToArray();
+        _shown = files.ToDictionary(f => f.FullName, Stamp, StringComparer.Ordinal);
         return (files.Length, files.Sum(f => f.Length));
     }
 

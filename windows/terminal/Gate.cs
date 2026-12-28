@@ -31,7 +31,9 @@ public sealed class GateAnswer
 public sealed class Gate
 {
     public static readonly Uri Home = new("https://tropo.abuzai.codes");
-    public const string Question = "Сам не понял. Могу спросить нейросеть: вопрос уйдёт через наш сервер к сторонней нейросети. Можно?";
+    const string PermissionDetails = "Наш сервер получит код, по которому узнаёт этот компьютер. Выключить можно командой «забудь ключ».";
+    public const string Question = "Сам не понял. Отправлять эту и следующие непонятные фразы через наш сервер к сторонней нейросети? " + PermissionDetails;
+    internal const string ConnectQuestion = "Подключить нейросеть без ключа? Непонятные фразы пойдут через наш сервер к сторонней нейросети. " + PermissionDetails;
     const string Away = "Нейросеть сейчас не отвечает, работаю без неё.";
     const int MaxAnswer = 64 * 1024, MaxBits = 26;
     const long MaxCount = 1L << 53;   // больше честный счёт не бывает, а long переполнился бы
@@ -88,14 +90,33 @@ public sealed class Gate
     /// <summary>Ещё не спрашивали: null.</summary>
     public bool? Agreed => _s.Agreed;
     /// <summary>Можно ли сейчас спрашивать. Шлюз не пустил: молчим до следующего запуска.</summary>
-    public bool Open => !_shut && !_deaf && _s.Agreed != false;
+    public bool Open => !_shut && !Unavailable && _s.Agreed != false;
 
-    public void Allow(bool yes)
+    public void Allow(bool yes) => Allow(yes, null);
+
+    internal void Allow(bool yes, Action? saveBrain)
     {
         using FileStream alone = Alone();
         Load();
+        if (_deaf) throw new TropoException("Не могу прочитать настройки нейросети. Проверь, есть ли доступ к файлу gate.json.");
+        bool? previous = _s.Agreed;
+        bool missing = !Unavailable && previous == null;
         _s.Agreed = yes;
-        Save();
+        try { Save(); Unavailable = false; }
+        catch { Load(); throw; }
+        if (saveBrain == null) return;
+        try { saveBrain(); }
+        catch
+        {
+            // Пока держим gate.json.lock, никто не мог передумать в другом окне.
+            try
+            {
+                if (missing) File.Delete(_file);
+                else if (previous == true) { _s.Agreed = true; Save(); }
+            }
+            finally { Load(); }
+            throw;
+        }
     }
 
     public Wish Choose(string phrase)
@@ -103,13 +124,13 @@ public sealed class Gate
         if (_shut) return new(Intent.Unknown);
         using FileStream alone = Alone();
         Load();   // вторая копия Тропо могла за это время сходить к шлюзу
-        if (_deaf || _s.Agreed != true) return new(Intent.Unknown);   // пока ждали, человек мог передумать в другом окне
+        if (Unavailable || _s.Agreed != true) return new(Intent.Unknown);   // пока ждали, человек мог передумать в другом окне
         long now = Local();
-        if (_s.Until > now) throw new TropoException(_s.Why);
-        if (_pause > now) throw new TropoException($"Слишком часто спрашиваю нейросеть. Подожди {_pause - now} с.");
+        if (_s.Until > now && _s.Until - now <= 172800) throw new TropoException(_s.Why);
+        if (_pause > now && _pause - now <= 3600) throw new TropoException($"Слишком часто спрашиваю нейросеть. Подожди {_pause - now} с.");
         // Похожее на пароль вырезаем: серверу оно ни к чему.
         phrase = Malysh.Memory.Hide(phrase);
-        if (phrase.Length > 500) phrase = phrase.Substring(0, 500);
+        phrase = Text.Limit(phrase, 500);
         string body = Json(new() { ["fraza"] = phrase, ["umeyu"] = Actions.Keys.ToArray() });
         while (true)
         {
@@ -173,9 +194,15 @@ public sealed class Gate
         while (true)
         {
             // Решённая задача годится один раз: для второй нужна другая секунда.
-            while (Local() + _s.Shift == _solved) Thread.Sleep(50);
+            NetworkWait.Check();
+            for (var clockWait = Stopwatch.StartNew(); Local() + _s.Shift == _solved; Thread.Sleep(50))
+            {
+                NetworkWait.Check();
+                if (clockWait.ElapsedMilliseconds > 2000) throw new TropoException("Проверь часы Windows и повтори просьбу.");
+            }
             long time = Local() + _s.Shift;
             byte[] data = method == "GET" ? new byte[0] : Encoding.UTF8.GetBytes(body(time));
+            if (_s.Count >= MaxCount) throw new TropoException(Away);
             _s.Count++;
             Save();
             GateAnswer answer = _send(method, path, Headers(key, method, path, time, _s.Count, data), data);
@@ -207,6 +234,7 @@ public sealed class Gate
                     _s.Why = message == "" ? "На сегодня вопросы к нейросети кончились, работаю без неё." : message;
                     Save();
                     throw new TropoException(_s.Why);
+                case (407, _): throw new TropoException(NetworkWait.ProxyLogin);
                 case (403, _):
                     _shut = true;
                     throw new TropoException(Away);
@@ -234,38 +262,47 @@ public sealed class Gate
         request.Timeout = request.ReadWriteTimeout = 60000;
         request.AllowAutoRedirect = false;
         request.KeepAlive = false;   // в России соединение с зарубежным сервером замирает после десятка килобайт: на каждую фразу новое
-        request.ServicePoint.Expect100Continue = false;
         if (address.IsLoopback) request.Proxy = null;
         foreach (KeyValuePair<string, string> header in headers) request.Headers[header.Key] = header.Value;
-        try
+        return NetworkWait.Receive(request, () =>
         {
-            if (method != "GET")
+            request.ServicePoint.Expect100Continue = false;
+            try
             {
-                request.ContentType = "application/json";
-                using Stream stream = request.GetRequestStream();
-                stream.Write(body, 0, body.Length);
+                if (method != "GET")
+                {
+                    request.ContentType = "application/json";
+                    using Stream stream = request.GetRequestStream();
+                    stream.Write(body, 0, body.Length);
+                }
+                using var response = (HttpWebResponse)request.GetResponse();
+                return Take(response);
             }
-            using var response = (HttpWebResponse)request.GetResponse();
-            return Take(response);
-        }
-        catch (WebException e)
-        {
-            using var response = e.Response as HttpWebResponse;
-            return response == null ? new GateAnswer() : Take(response);
-        }
-        catch (IOException) { return new GateAnswer(); }
+            catch (WebException e)
+            {
+                using var response = e.Response as HttpWebResponse;
+                return response == null ? new GateAnswer() : Take(response);
+            }
+            catch (IOException) { return new GateAnswer(); }
+        });
     }
 
-    static GateAnswer Take(HttpWebResponse response)
+    static GateAnswer Take(HttpWebResponse response) =>
+        Take(response.StatusCode, response.GetResponseStream, response.ContentLength, response.Headers);
+
+    internal static GateAnswer Take(HttpStatusCode status, Func<Stream> open, long length, WebHeaderCollection headers)
     {
-        var text = new char[MaxAnswer];
-        int read;
-        using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) read = reader.ReadBlock(text, 0, text.Length);
+        // Страницу входа присылает прокси. Она может быть в любой кодировке.
+        if (status == HttpStatusCode.ProxyAuthenticationRequired)
+            return new GateAnswer { Code = 407 };
+
+        using Stream stream = open();
+        string text = NetworkWait.Read(stream, length, MaxAnswer);
         return new GateAnswer
         {
-            Code = (int)response.StatusCode, Body = new string(text, 0, read),
-            Date = DateTimeOffset.TryParse(response.Headers["Date"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset date) ? date : null,
-            Wait = int.TryParse(response.Headers["Retry-After"], NumberStyles.None, CultureInfo.InvariantCulture, out int wait) ? wait : 0,
+            Code = (int)status, Body = text,
+            Date = DateTimeOffset.TryParse(headers["Date"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset date) ? date : null,
+            Wait = int.TryParse(headers["Retry-After"], NumberStyles.None, CultureInfo.InvariantCulture, out int wait) ? wait : 0,
         };
     }
 
@@ -315,6 +352,7 @@ public sealed class Gate
         Encoding.ASCII.GetBytes(start, 0, start.Length, buffer, 0);
         for (long number = 0; ; number++)
         {
+            if ((number & 1023) == 0) NetworkWait.Check();
             int size = start.Length + Encoding.ASCII.GetBytes(number.ToString(CultureInfo.InvariantCulture), 0, number == 0 ? 1 : (int)Math.Floor(Math.Log10(number)) + 1, buffer, start.Length);
             byte[] hash = sha.ComputeHash(buffer, 0, size);
             int zeros = 0;
@@ -362,55 +400,45 @@ public sealed class Gate
     /// <summary>Запросы строго по одному на человека: терминал и малыш ждут друг друга. Программу убили, Windows отпустит файл сама.</summary>
     FileStream Alone()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(100))
-        {
-            try { return new FileStream(_file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) when (clock.Elapsed.TotalSeconds < 70) { }
-            catch (IOException) { throw new TropoException(Away); }
-        }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_file))!);
+        return Kit.Alone(_file + ".lock", 3);
     }
 
-    /// <summary>Перечитывает файл: разрешение могли дать или забрать в другом окне Тропо.</summary>
+    public bool Unavailable { get; private set; }
+
     public void Load()
     {
-        _deaf = false;
-        try { Patient(() => _s = File.Exists(_file) ? new JavaScriptSerializer().Deserialize<State>(File.ReadAllText(_file, Encoding.UTF8)) ?? new() : new()); }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or OverflowException or InvalidCastException) { _s = new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _deaf = true; }   // не прочитали: молчим, чтобы не затереть ключ и отказ
-    }
-
-    /// <summary>Антивирус после записи на миг занимает файл. Ждём до двух секунд, а не падаем.</summary>
-    static void Patient(Action touch)
-    {
-        for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(50))
-        {
-            try { touch(); return; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && clock.ElapsedMilliseconds < 2000) { }
-        }
-    }
-
-    /// <summary>Пишет сразу на диск и подменяет целиком: свет погас, а номер цел.</summary>
-    void Save()
-    {
-        string fresh = _file + ".new";
-        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        byte[] data = new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(_s));
+        _s = new();
+        Unavailable = _deaf = false;
         try
         {
-            Patient(() =>
-            {
-                using var stream = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None);
-                stream.Write(data, 0, data.Length);
-                stream.Flush(true);
-            });
-            Patient(() =>
-            {
-                if (File.Exists(_file)) File.Replace(fresh, _file, null);
-                else File.Move(fresh, _file);
-            });
+            string? text = null;
+            SettingsFile.Patient(() => text = SettingsFile.Read(_file));
+            if (text == null) return;
+            var json = new JavaScriptSerializer();
+            if (json.DeserializeObject(text) is not Dictionary<string, object> fields)
+                throw new FormatException();
+            // Не даём сериализатору преобразовать строку в согласие или округлить номер.
+            var values = new Dictionary<string, object>(fields, StringComparer.OrdinalIgnoreCase);
+            long Number(string name) => !values.TryGetValue(name, out var n) ? 0 :
+                n is int or long ? Convert.ToInt64(n) : throw new FormatException();
+            string Text(string name) => !values.TryGetValue(name, out var s) ? "" : s as string ?? throw new FormatException();
+            long count = Number("Count");
+            values.TryGetValue("Guest", out var guest);
+            if (!values.TryGetValue("Agreed", out var agreed) || agreed is not bool || count < 0 || count > MaxCount
+                || values.ContainsKey("Guest") && guest is not bool)
+                throw new FormatException();
+            _s = new State { Agreed = (bool)agreed, Key = Text("Key"), Guest = guest is true,
+                Count = count, Shift = Number("Shift"), Until = Number("Until"), Why = Text("Why") };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new TropoException(Away); }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or OverflowException or InvalidCastException or NullReferenceException) { Unavailable = true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Unavailable = _deaf = true; }
+    }
+
+    void Save()
+    {
+        try { SettingsFile.Save(_file, _s); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new TropoException("Не удалось сохранить gate.json. Проверь права и место на диске."); }
     }
 
     long Local() => _now().ToUnixTimeSeconds();
@@ -418,8 +446,9 @@ public sealed class Gate
 
     static Dictionary<string, object>? Read(string text)
     {
+        if (string.IsNullOrEmpty(text) || !text.TrimEnd().EndsWith("}", StringComparison.Ordinal)) return null;
         try { return new JavaScriptSerializer { MaxJsonLength = MaxAnswer }.DeserializeObject(text) as Dictionary<string, object>; }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException or OverflowException or InvalidCastException) { return null; }
     }
 
     /// <summary>Слова шлюза показываем человеку, но только обычный короткий текст.</summary>

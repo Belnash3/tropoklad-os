@@ -30,21 +30,23 @@ sealed class Parts
 /// </summary>
 sealed class Kit
 {
-    public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tropo");
+    public static string Home => SettingsFile.LocalFolder("Tropo");
 
     public static Brain Brain() => new(Path.Combine(Home, "brain.json"));
     public static Gate Gate() => new(Path.Combine(Home, "gate.json"));
 
     public Kit(IScreen screen, Brain brain, Gate gate)
     {
-        Directory.CreateDirectory(Home);
         var parts = new Parts(screen.Busy);
-        var pc = new Pc(parts.Services, parts.Proxy, new SoundDoctor(parts.Services, parts.Mute, parts.Volume),
+        var sound = new SoundDoctor(parts.Services, parts.Mute, parts.Volume);
+        var pc = new Pc(parts.Services, parts.Proxy, sound,
             new NetDoctor(parts.Services, parts.Card, parts.Lease, parts.Dns, parts.Proxy), parts.Temp, screen);
-        var journal = new Journal(Path.Combine(Home, "journal.jsonl"));
+        // Первый Load выполняется под замком, как и все следующие.
+        var journal = new Journal(Path.Combine(Home, "journal.jsonl"), load: false);
         var engine = new Engine(journal, parts.All, Elevated.Ask);
         Talk = new Talk(screen, engine, pc, parts.Program, parts.Program, parts.Temp, brain, new Hands(() => new Desk()), () =>
         {
+            Directory.CreateDirectory(Home);
             FileStream alone = Alone(Path.Combine(Home, "lock"), 3);
             try
             {
@@ -58,7 +60,7 @@ sealed class Kit
                 alone.Dispose();
                 throw;
             }
-        }, gate);
+        }, gate, new Diagnosis(new WindowsChecks()));
     }
 
     public Talk Talk { get; }
@@ -68,7 +70,13 @@ sealed class Kit
     {
         for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(100))
         {
-            try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            NetworkWait.Check();
+            try
+            {
+                var stream = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                try { stream.Lock(0, 1); return stream; }
+                catch { stream.Dispose(); throw; }
+            }
             catch (IOException) when (clock.Elapsed.TotalSeconds < seconds) { }
             catch (IOException) { throw new TropoException("Тропо занят в другом окне. Ответь ему там или подожди, потом повтори."); }
         }
@@ -96,8 +104,14 @@ sealed class Pc : IPc
 
     public IEnumerable<Line> Computer() => Look.Computer();
     public Finding Sound() => _sound.Look(SoundLook.Read(_services));
-    public Finding Net() => _net.Look(NetLook.Read(_services, _proxy));
-    public void WaitForNet() => NetLook.WaitForAddress();
+    public Finding Net() => _net.Look(_screen is Screen terminal
+        ? terminal.Wait(() => NetworkWait.Run(() => NetLook.Read(_services, _proxy), 30000), "Смотрю сеть") : NetLook.Read(_services, _proxy));
+    public void WaitForNet()
+    {
+        if (_screen is Screen terminal)
+            terminal.Wait(() => { NetLook.WaitForAddress(); return true; }, "Жду, пока сеть поднимется");
+        else NetLook.WaitForAddress();
+    }
     public (int Files, long Bytes) Temp() => _temp.Look();
 
     public (IEnumerable<string> Lines, bool Whole) Space()

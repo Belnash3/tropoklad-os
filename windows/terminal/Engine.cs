@@ -28,7 +28,7 @@ public sealed class Outcome
 public delegate void AdminRun(Change change, string target, string state, Action<int, string> started);
 
 /// <summary>
-/// Единственное место, где меняется система. Порядок всегда один: вопрос человеку, запись «начато»
+/// Единственное место, где система меняется кодом. Мышью в окне настроек Windows работает малыш, правило для него в malysh/Tuning.cs. Порядок всегда один: вопрос человеку, запись «начато»
 /// с прежним состоянием на диск, действие, проверка по факту, запись «готово».
 /// </summary>
 public sealed class Engine
@@ -87,6 +87,7 @@ public sealed class Engine
             }
             // Журнал лежит у человека, его могли поправить: чужое состояние не выставляем.
             if (!change.Fits(entry.Target, entry.From)) continue;
+            if (Unfinished(entry)) return new Outcome(End.Blocked, Unsettled);
             string now = change.Read(entry.Target);
             if (now == entry.From)
             {
@@ -101,11 +102,21 @@ public sealed class Engine
             if (note != "") question += "\n" + note;
             if (change.Admin) question += "\n" + AdminNote;
             if (!ask(question)) return new Outcome(End.Refused, "Хорошо, ничего не менял.");
+            if (change.Read(entry.Target) != now)
+                return new Outcome(End.Blocked, "Пока ждал ответа, настройка изменилась. Ничего не менял. Повтори «отмени».");
             _journal.Mark(entry, Status.Undoing);
             return Go(entry, change, entry.From, undo: true);
         }
+        if (Unfinished()) return new Outcome(End.Blocked, Unsettled);
         return new Outcome(End.Empty, first ? "Отменять нечего: я ещё ничего не менял." : "До него отменять нечего.");
     }
+
+    const string Unsettled = "Прошлое действие ещё не закончено. Подожди и перезапусти Тропо перед отменой.";
+
+    /// <summary>Шаг начат, а чем кончился, ещё не знаем. С образцом: только та же настройка, чужой шаг отмене не мешает.</summary>
+    bool Unfinished(Entry? same = null) => _journal.Entries.Any(e => (e.Status is Status.Begun or Status.Undoing)
+        && (same == null || e.Change == same.Change && e.Target == same.Target)
+        && _changes.TryGetValue(e.Change, out Change change) && change.Fits(e.Target, e.Status == Status.Undoing ? e.From : e.To));
 
     /// <summary>
     /// Окно закрыли посреди шага. Дожидаемся того, кто его доделывает, и смотрим, что вышло на самом деле.
@@ -119,7 +130,10 @@ public sealed class Engine
             string want = undo ? entry.From : entry.To;
             if (!change.Fits(entry.Target, want)) continue;
             for (var clock = Stopwatch.StartNew(); Alive(entry) && clock.Elapsed < TimeSpan.FromMinutes(15); _pause())
+            {
+                NetworkWait.Check();
                 waiting("Прошлый шаг ещё идёт, жду. Внизу мигает щит? Нажми на него: Windows ждёт разрешения");
+            }
             if (Alive(entry))
             {
                 yield return "Прошлый шаг всё ещё идёт. Проверю его при следующем запуске.";
@@ -184,6 +198,7 @@ public sealed class Engine
         catch (NoRightsException) { refused = true; }
         catch (Exception e) when (Known(e)) { trouble = e is TropoException ? e.Message : $"Windows ответила: {e.Message.Trim()}"; }
 
+        if (Alive(entry)) return new Outcome(End.Blocked, "Шаг ещё выполняется. Дождись окончания и перезапусти Тропо для проверки.");
         if (change.NoUndo != "")
         {
             if (refused || trouble != "")
@@ -221,6 +236,7 @@ public sealed class Engine
     {
         for (var clock = Stopwatch.StartNew(); ; _pause())
         {
+            NetworkWait.Check();
             string? now;
             try { now = change.Read(target); }
             catch (Exception e) when (Known(e)) { now = null; }

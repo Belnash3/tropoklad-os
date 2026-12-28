@@ -32,7 +32,7 @@ public static class Grip
 /// Стол человека для агента. Мышь и клавиши настоящие, поэтому перед каждым шагом смотрим, не взялся ли за них сам человек.
 /// Видит только ту программу, в которой идёт работа: остальные окна закрашивает ещё до снимка.
 /// </summary>
-sealed class Room : IRoom
+sealed partial class Room : IRoom, IQuiet, ITextRoom
 {
     const int Most = 350;
 
@@ -62,6 +62,7 @@ sealed class Room : IRoom
 
     public void Dispose()
     {
+        LeaveSurface();
         _pointer.Dispose();
         Win.Pass(_pet, false);
         Layer.Secret(_pet, false);
@@ -79,10 +80,18 @@ sealed class Room : IRoom
 
     const int Escape = 0x1B;
 
+    internal Func<bool>? Cancelled { get; set; }
+
+    void CheckStop()
+    {
+        if (Cancelled?.Invoke() == true) throw new StopException("Остановился по твоей просьбе.");
+    }
+
     void Tick()
     {
         Application.DoEvents();
         Thread.Sleep(10);
+        CheckStop();
         if (_watch.Touched(Win.LastInput(), Cursor.Position)) throw Stopped();
         // Вопрос о правах Windows показывает на отдельном столе, туда программам нельзя.
         if (Win.Locked) throw new StopException("Windows сама что-то спрашивает. Ответь ей, я туда не лезу.");
@@ -95,6 +104,7 @@ sealed class Room : IRoom
     /// </summary>
     void Own(Action input)
     {
+        CheckStop();
         if (_watch.Touched(Win.LastInput(), Cursor.Position)) throw Stopped();
         int before = Win.LastInput();
         input();
@@ -150,10 +160,13 @@ sealed class Room : IRoom
 
     static bool Same(string one, string two) => one.Equals(two, StringComparison.OrdinalIgnoreCase);
 
-    static bool Real(Pane pane) => !pane.Through && pane.Kind is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW");
+    static bool Real(Pane pane) => !pane.Through && Stol.Kind(pane.Kind) == Surface.Window && !(pane.Program == "explorer" && Stol.Menu(pane.Kind));
+
+    static bool Working(Pane pane) => Real(pane) || (!pane.Through && pane.Program == "explorer" && Stol.Menu(pane.Kind)
+        && Win.Front() is { } owner && Real(owner) && owner.Process == pane.Process && Win.SameThread(owner, pane));
 
     /// <summary>Окна рабочей программы сверху вниз. Вперёд ставим то, что сейчас под вводом.</summary>
-    List<Pane> Mine() => _exe == "" ? new() : Win.Panes().Where(p => Real(p) && Same(p.Exe, _exe)).ToList();
+    List<Pane> Mine() => _exe == "" ? new() : Win.Panes().Where(p => Same(p.Exe, _exe) && Working(p)).ToList();
 
     Pane? Main()
     {
@@ -172,7 +185,10 @@ sealed class Room : IRoom
     /// <summary>Рабочее окно впереди. Ввод иначе ушёл бы в чужую программу.</summary>
     Pane Front()
     {
-        if (Win.Front() is { } front && Same(front.Exe, _exe)) return front;
+        Pane? front = Win.Front();
+        CheckQuietWindow(front);
+        _quietWindow = IntPtr.Zero;
+        if (front != null && Real(front) && Same(front.Exe, _exe)) return front;
         Pane pane = Main() ?? throw new StopException("Окно, в котором я работал, закрылось. Остановился.");
         if (!Raise(pane)) throw new StopException("Окно, в котором я работал, не выходит вперёд. Остановился.");
         return pane;
@@ -202,8 +218,37 @@ sealed class Room : IRoom
         return Open(() => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose());
     }
 
+    public Result Tune(Section page)
+    {
+        LeaveSurface();
+        Say("Открываю " + page.Name);
+        // Окно настроек одно: оно могло уже стоять впереди и под тем же названием.
+        Pane? shown = Run(() =>
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:" + page.Address) { UseShellExecute = true })?.Dispose();
+            Thread.Sleep(700);
+            for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 10; Thread.Sleep(150))
+                if (Win.Panes().FirstOrDefault(p => Real(p) && Permit.Tuner(p.Exe) && p.Box.Width > 150 && p.Box.Height > 80) is { } pane) return pane;
+            return null;
+        });
+        if (shown == null) return new("окно настроек не открылось", false);
+        // В Windows 10 свежее окно сперва рисует начальный список и только потом страницу. Кнопка «Главная» есть лишь на странице.
+        if (Environment.OSVersion.Version.Build < 22000) Run(() =>
+        {
+            var home = new PropertyCondition(AutomationElement.AutomationIdProperty, Hands.Home);
+            for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 5; Thread.Sleep(150))
+                try { if (AutomationElement.FromHandle(shown.Handle).FindFirst(TreeScope.Descendants, home) != null) return true; }
+                catch (Exception e) when (Gone(e)) { }
+            return false;
+        });
+        Result entered = Enter(shown);
+        Wait(900);
+        return entered;
+    }
+
     Result Open(Action start)
     {
+        LeaveSurface();
         List<Pane> before = Win.Panes();
         Pane? old = Win.Front();
         Pane? shown = Run(() =>
@@ -224,6 +269,12 @@ sealed class Room : IRoom
 
     public Result Take(string program)
     {
+        Surface surface = Stol.Find(program);
+        if (_surface != null && Stol.Kind(_surface.Kind) == surface) return new("");
+        bool restoring = _down.Count > 0;
+        LeaveSurface();
+        if (restoring) Wait(350);
+        if (surface != Surface.Window) return EnterSurface(surface);
         string name = program.Trim().ToLowerInvariant();
         Pane? pane = name == "" ? null : Win.Panes().FirstOrDefault(p => Real(p) && p.Process != _me && p.Program == name && p.Box.Width > 150 && p.Box.Height > 80);
         return pane == null ? new("такая программа не открыта. Открыты: " + string.Join(", ", Opened()), false) : Enter(pane);
@@ -233,6 +284,7 @@ sealed class Room : IRoom
     {
         string no = Permit.Enter(pane.Exe, Win.Elevated(pane.Process));
         if (no != "") return new(no, false, human: true);
+        _quietWindow = IntPtr.Zero;
         _exe = pane.Exe;
         if (!Raise(pane)) return new("окно не вышло вперёд", false);
         Wait(200);
@@ -244,22 +296,29 @@ sealed class Room : IRoom
 
     // ---------- глаза
 
-    public View Look()
+    public View Look() => Look(true);
+    public View LookWithoutPicture(bool checking) => Look(false, checking);
+
+    View Look(bool picture, bool checking = false)
     {
         if (_exe != "") Wait(450);   // программа отвечает на нажатие не сразу
+        if (_surface != null) return LookSurface(_surface);
         if (Main() is not { } main)
         {
+            if (checking) return new View { Incomplete = true };
             _exe = "";
             return new View { Open = Opened() };
         }
-        Front();
+        if (checking && Win.Foreground != main.Handle) return new View { Incomplete = true };
+        if (!checking) main = Front();
         // Меню и выпавшие списки это отдельные окна поверх главного.
         List<Pane> panes = Mine(), seen = panes.TakeWhile(p => p.Handle != main.Handle).Take(3).Append(main).ToList();
-        var view = new View { Exe = _exe, Title = main.Title, Area = Rectangle.Intersect(seen.Select(p => p.Box).Aggregate(Rectangle.Union), Screen) };
+        var view = new View { Window = main.Handle, Exe = _exe, Title = main.Title, Area = Rectangle.Intersect(seen.Select(p => p.Box).Aggregate(Rectangle.Union), Screen) };
         bool[] whole = { true };
         view.Things = Run(() => seen.SelectMany(p => Read(p, view.Area, whole)).OrderBy(t => t.Password ? 0 : 1).Take(Most).ToList());   // пароль не должен потеряться за концом списка
+        view.Incomplete = main.Handle == IntPtr.Zero || !whole[0] || view.Things.Count >= Most || seen.Count > 1 || Win.Foreground != main.Handle;
         // Рядом с паролем снимок не делаем вовсе. Окно не дочитали: пароля могли и не заметить.
-        if (whole[0] && view.Area.Width > 0 && view.Area.Height > 0 && !view.Things.Any(t => t.Password)) view.Picture = Picture(view.Area, seen);
+        if (picture && whole[0] && view.Area.Width > 0 && view.Area.Height > 0 && !view.Things.Any(t => t.Password)) view.Picture = Picture(view.Area, seen);
         return view;
     }
 
@@ -372,6 +431,7 @@ sealed class Room : IRoom
         Win.Pass(_pet, true);
         try
         {
+            if (_surface != null) return SurfaceTarget(at);
             return Run(() => Try(() =>
             {
                 AutomationElement? element = AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y));
@@ -389,7 +449,52 @@ sealed class Room : IRoom
         finally { Win.Pass(_pet, false); }
     }
 
-    public Thing? Focus() => Run(() => Try(() => Win.Front() is { } front && Same(front.Exe, _exe) && AutomationElement.FocusedElement is { } element ? new Live(element, _exe) { Lines = Long(element, front.Kind) } : null));
+    public Thing? Focus() => Run(() => Try(() =>
+    {
+        if (Win.Front() is not { } front || !Same(front.Exe, _exe) || (_surface == null ? !Real(front) : front.Handle != _surface.Handle)
+            || AutomationElement.FocusedElement is not { } element) return null;
+        bool rename = Same(Path.GetFileNameWithoutExtension(_exe), "explorer") && RenameField(element);
+        if (_surface != null)
+        {
+            IntPtr field = new(element.Current.NativeWindowHandle);
+            if (!rename || GetAncestor(field, 2) != _surface.Handle) return null;
+            _edit = field;
+        }
+        return new Live(element, _exe) { Lines = Long(element, front.Kind), Rename = rename, EditWindow = _edit };
+    }));
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FocusInfo
+    {
+        public uint Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool GetGUIThreadInfo(uint thread, ref FocusInfo info);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int count);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    /// <summary>Смотрим на окна Windows, а не на надпись поля.</summary>
+    static bool RenameField(AutomationElement element)
+    {
+        var info = new FocusInfo { Size = (uint)Marshal.SizeOf(typeof(FocusInfo)) };
+        if (!GetGUIThreadInfo(0, ref info) || info.Focus == IntPtr.Zero || info.Focus != new IntPtr(element.Current.NativeWindowHandle)) return false;
+        string Class(IntPtr window)
+        {
+            var name = new System.Text.StringBuilder(256);
+            return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : "";
+        }
+        if (Class(info.Focus) != "Edit") return false;
+        for (IntPtr parent = GetAncestor(info.Focus, 1); parent != IntPtr.Zero; parent = GetAncestor(parent, 1))
+            if (Class(parent) == "SHELLDLL_DefView") return true;
+        return false;
+    }
 
     /// <summary>Поле на несколько строк. Страница в браузере и в программах на его основе тоже зовётся документом, а поля сайтов Windows не различает: там отвечаем «нет».</summary>
     static bool Long(AutomationElement element, string window)
@@ -413,9 +518,12 @@ sealed class Room : IRoom
     {
         Point from = Cursor.Position;
         double dx = end.X - from.X, dy = end.Y - from.Y, far = Math.Sqrt(dx * dx + dy * dy), time = Math.Max(250, Math.Min(800, 250 + far * 0.4));
+        // Медленный путь к подменю заденет соседний пункт и закроет подменю.
+        bool animate = _item == null && Win.Animations;
+        if (!animate) Wait((int)time);
         for (var clock = Stopwatch.StartNew(); ;)
         {
-            double t = Math.Min(1, clock.ElapsedMilliseconds / time), eased = t * t * (3 - 2 * t);
+            double t = animate ? Math.Min(1, clock.ElapsedMilliseconds / time) : 1, eased = t * t * (3 - 2 * t);
             var at = new Point((int)Math.Round(from.X + dx * eased), (int)Math.Round(from.Y + dy * eased));
             Own(() => Win.MouseTo(at));
             // Мышь не там, куда её поставили: значит, её ведёт ещё и человек.
@@ -428,9 +536,12 @@ sealed class Room : IRoom
         }
     }
 
+    /// <summary>Курсор и правда там, куда вели. Программы вроде Deskflow отдают мышь другому компьютеру, и щелчок ушёл бы туда.</summary>
+    internal static bool Arrived(Point now, Point at) => Math.Abs(now.X - at.X) <= 2 && Math.Abs(now.Y - at.Y) <= 2;
+
     public bool Click(Rectangle box, bool twice, bool right)
     {
-        Front();
+        if (_surface == null) Front();
         box = Rectangle.Intersect(box, Screen);
         var at = new Point(box.Left + box.Width / 2, box.Top + box.Height / 2);
         Glide(at);
@@ -439,10 +550,12 @@ sealed class Room : IRoom
         try
         {
             if (Win.At(at) is not { } under || !Same(under.Exe, _exe)) return false;
+            if (_surface == null ? !Working(under) : !StillThere(under, at, right)) return false;
             Own(() =>
             {
                 for (int i = 0; i < (twice ? 2 : 1); i++)
                 {
+                    if (!Arrived(Cursor.Position, at)) throw new StopException("Мышь меня не слушается: может быть, она сейчас на другом компьютере. Не нажал, остановился.");
                     Win.Button(right, true);
                     Thread.Sleep(40);
                     Win.Button(right, false);
@@ -451,6 +564,7 @@ sealed class Room : IRoom
             });
         }
         finally { Win.Pass(_pet, false); }
+        if (!Win.Animations) { Wait(250); return true; }
         for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 250; Tick()) _pointer.Ring(Math.Max(0.01, clock.ElapsedMilliseconds / 250.0));
         _pointer.Ring(0);
         return true;
@@ -458,11 +572,11 @@ sealed class Room : IRoom
 
     public void Type(string text)
     {
-        IntPtr window = Front().Handle;
+        IntPtr window = _surface?.Handle ?? Front().Handle;
         foreach (char letter in text)
         {
             // Окно сменилось посреди слова: остаток ушёл бы в чужое.
-            if (Win.Foreground != window) throw new StopException("Пока я печатал, вперёд вышло другое окно. Остановился.");
+            if (Win.Foreground != window || _surface != null && !Editing()) throw new StopException("Пока я печатал, вперёд вышло другое окно. Остановился.");
             Own(() =>
             {
                 if (letter == '\n') Win.Chord(0x0D);
@@ -474,7 +588,8 @@ sealed class Room : IRoom
 
     public void Key(string key)
     {
-        Front();
+        if (_surface == null) Front();
+        else if (key != "ctrl+a" || !Editing()) throw new StopException("Поле переименования исчезло.");
         Own(() => Win.Chord(Grip.Keys[key]));
         if (key == "esc") Win.Pressed(Escape);
         Wait(100);
@@ -484,6 +599,7 @@ sealed class Room : IRoom
 
     public void Scroll(bool down)
     {
+        if (QuietScroll(down)) return;
         Rectangle box = Rectangle.Intersect(Front().Box, Screen);
         var middle = new Point(box.Left + box.Width / 2, box.Top + box.Height / 2);
         // Колесо крутит то, что под мышью. Она уже в окне: значит, над нужным местом.
@@ -501,7 +617,7 @@ sealed class Room : IRoom
         public static readonly AutomationProperty[] Properties =
         {
             AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.AutomationIdProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsPasswordProperty,
-            AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty,
+            AutomationElement.IsEnabledProperty, AutomationElement.HasKeyboardFocusProperty, ValuePattern.ValueProperty, RangeValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty,
         };
 
         public Live(AutomationElement element, string program, bool cached = false) : this(element, program, Ask(element, cached)) { }
@@ -514,11 +630,24 @@ sealed class Room : IRoom
             Can = get(AutomationElement.IsEnabledProperty) as bool? != false;
             Focus = get(AutomationElement.HasKeyboardFocusProperty) as bool? == true;
             if (Password) return;   // значение такого поля не читаем вовсе
-            Text = get(ValuePattern.ValueProperty) as string ?? "";
+            object? value = get(ValuePattern.ValueProperty);
+            TextKnown = value is string;
+            Text = value as string ?? "";
+            if (Text == "" && Kind == "Slider" && get(RangeValuePattern.ValueProperty) is double level) Text = level.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             ToggleState? state = get(TogglePattern.ToggleStateProperty) as ToggleState?;
             On = state == ToggleState.On || get(SelectionItemPattern.IsSelectedProperty) as bool? == true;
             Off = state == ToggleState.Off;
-            if (Text == "" && Kind is "Document" or "Edit") Text = Body(element);
+            if (Kind == "MenuItem" && Stol.HideSearch(Name) && Same(Path.GetFileNameWithoutExtension(program), "explorer"))
+            {
+                On = state == ToggleState.On;
+                try { if (state == null) On = Win.Checked(this); }
+                catch (Exception e) when (Gone(e)) { }
+            }
+            if (!TextKnown && (Kind is "Document" or "Edit") && Body(element) is { } body)
+            {
+                Text = body;
+                TextKnown = true;
+            }
         }
 
         public AutomationElement Element { get; }
@@ -529,10 +658,10 @@ sealed class Room : IRoom
             return value == AutomationElement.NotSupported ? null : value;
         };
 
-        static string Body(AutomationElement element)
+        static string? Body(AutomationElement element)
         {
-            try { return element.TryGetCurrentPattern(TextPattern.Pattern, out object text) ? ((TextPattern)text).DocumentRange.GetText(1500) : ""; }
-            catch (Exception e) when (Gone(e)) { return ""; }
+            try { return element.TryGetCurrentPattern(TextPattern.Pattern, out object text) ? ((TextPattern)text).DocumentRange.GetText(1500) : null; }
+            catch (Exception e) when (Gone(e)) { return null; }
         }
 
         static Rectangle Whole(object? box) => box is not System.Windows.Rect r || r.IsEmpty || double.IsInfinity(r.Width) ? Rectangle.Empty : new((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height);

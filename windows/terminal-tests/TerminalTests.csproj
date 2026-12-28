@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Accessibility" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Management" />
     <Reference Include="System.Security" />
@@ -18,6 +19,18 @@
     <Reference Include="WindowsBase" />
     <Compile Include="../terminal/*.cs" Exclude="../terminal/Program.cs" LinkBase="terminal" />
     <Compile Include="../terminal/malysh/*.cs" LinkBase="malysh" />
+    <None Update="ambiguity/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="labels/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="frazy.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../terminal/malysh/nastrojki.txt" LogicalName="nastrojki.txt" />
+    <EmbeddedResource Include="../terminal/malysh/nastrojki_frazy.json" LogicalName="nastrojki_frazy.json" />
+    <EmbeddedResource Include="../terminal/malysh/spravka.json" LogicalName="spravka.json" />
+    <EmbeddedResource Include="../terminal/malysh/spravka_frazy.json" LogicalName="spravka_frazy.json" />
+    <EmbeddedResource Include="../../src/tropo/malysh/spravka_slova.json" LogicalName="spravka_slova.json" />
+    <EmbeddedResource Include="spravka_voprosy.json" LogicalName="spravka_voprosy.json" />
+    <EmbeddedResource Include="spravka_etalon.json" LogicalName="spravka_etalon.json" />
+    <EmbeddedResource Include="knopki_win10.txt" LogicalName="knopki_win10.txt" />
+    <EmbeddedResource Include="prosby.txt" LogicalName="prosby.txt" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>

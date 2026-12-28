@@ -79,18 +79,30 @@ public sealed class Reminders
         }
     }
 
+    internal bool Pending
+    {
+        get { lock (_lock) return _rows.Count != 0; }
+    }
+
     /// <summary>Что пора показать. Показанное забываем.</summary>
     public string Due()
     {
         lock (_lock)
         {
+            if (_rows.Count == 0) return "";
             long now = _now().ToUnixTimeSeconds();
-            List<Row> due = _rows.Where(r => r.At <= now).OrderBy(r => r.At).ToList();
-            if (due.Count == 0) return "";
-            _rows = _rows.Except(due).ToList();
-            Save();
-            return string.Join("\n", due.Select(r => r.Text + (now - r.At > 120 ? $" (было {Span(TimeSpan.FromSeconds(now - r.At))} назад)" : "")));
+            foreach (Row row in _rows)
+                if (row.At <= now) return TakeDue(now);
+            return "";
         }
+    }
+
+    string TakeDue(long now)
+    {
+        List<Row> due = _rows.Where(r => r.At <= now).OrderBy(r => r.At).ToList();
+        _rows = _rows.Except(due).ToList();
+        Save();
+        return string.Join("\n", due.Select(r => r.Text + (now - r.At > 120 ? $" (было {Span(TimeSpan.FromSeconds(now - r.At))} назад)" : "")));
     }
 
     public static string Span(TimeSpan time)
