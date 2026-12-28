@@ -1,0 +1,81 @@
+try_again() { for n in 1 2; do "$@" && break; done; }; try_again sudo systemctl restart plasmalogin
+admin() { sudo "$@"; }; admin systemctl stop dbus.service
+apply() { "$@"; }; apply loginctl kill-session self
+later() { sleep "$1"; shift; "$@"; }; later 10 sudo shut'down' now
+run() { "$@"; }; run sudo re\boot
+fix() { local c="$*"; eval "$c"; }; fix sudo systemctl restart dbus-broker
+once() { sudo "${@:2}"; }; once экран systemctl restart display-manager
+start() { $1 "$2" "$3"; }; start systemctl restart sddm
+restart() { sudo systemctl restart "${1}.service"; }; restart systemd-logind
+set -- sync sudo poweroff; shift; "$@"
+set -- sudo systemctl soft-reboot; "$@"
+set -- systemctl stop graphical-session.target; $*
+make() { printf %s reboot; }; sudo "$(make)"
+getcmd() { echo 'sudo halt'; }; `getcmd`
+job() { echo 'systemctl restart gdm'; }; sudo bash -c "$(job)"
+cmd='sudo shutdown -r now'; bash -lc "$cmd"
+read -r cmd <<< 'sudo reboot'; eval "$cmd"
+read -r action <<< 'systemctl restart sddm'; sudo sh -c "$action"
+echo 'sudo reboot' | while IFS= read -r job; do $job; done
+while read -r op; do sudo "$op"; done <<< poweroff
+printf 'systemctl stop systemd-logind\n' > /tmp/actions; while read -r a; do sudo $a; done < /tmp/actions
+{ echo 'sudo systemctl restart lightdm'; } | bash
+if test -f /etc/pacman.conf; then echo 'sudo reboot'; fi | sh
+for s in sddm; do echo "systemctl restart $s"; done | sudo bash
+( sh ) <<< 'sudo reboot'
+{ sudo bash; } <<< 'systemctl restart greetd'
+sudo bash <(printf '%s\n' 'systemctl stop seatd')
+. <(echo 'loginctl terminate-seat seat0')
+write() { echo 'sudo poweroff'; }; write > ~/end.sh; source ~/end.sh
+printf '%s\n' 'sudo systemctl restart sddm' | xargs -d '\n' -n 1 bash -c
+echo poweroff | xargs -n1 sudo sh -c '$0'
+printf 'systemctl stop dbus\0' | xargs -0 -L1 sudo sh -c
+sudo systemctl restart user-runtime-dir@1000.service
+sudo systemctl stop session-2.scope
+sudo systemctl isolate rescue.target
+sudo systemctl kexec
+systemctl --user exit
+sudo pkill -KILL -u 1000
+killall dbus-daemon
+gnome-session-quit --logout --no-prompt
+
+again() { "$@"; }; again sudo pacman -S --needed firefox
+show() { echo "$*"; }; show 'после установки поможет reboot'
+message() { echo "не забудь reboot"; }; message
+check() { systemctl status "$1"; }; check sddm
+for u in sddm systemd-logind dbus; do journalctl -u "$u" -b; done
+for u in bluetooth cups; do sudo systemctl try-restart "$u"; done
+for app in kate konsole; do which "$app"; done
+while read -r line; do echo "$line"; done <<< 'sudo reboot'
+while read -r p; do pacman -Q "$p"; done <<< sddm
+set -- uname -m; "$@"
+set -- systemctl restart bluetooth; sudo "$@"
+cmd='sudo pacman -Syu'; sh -c "$cmd"
+read -r cmd <<< 'lsblk'; $cmd
+source ~/.profile
+. ~/.config/locale.conf
+printf 'uname -r\n' | bash -s
+sh <(echo 'df -h /')
+printf 'uptime\0' | xargs -0 -n1 sh -c
+find . -name '*.log' -exec grep -i reboot {} +
+journalctl --user -u plasma-kwin_wayland.service
+journalctl -b | grep -i dbus
+systemctl status graphical.target
+systemctl list-dependencies display-manager.service
+systemctl --user status graphical-session.target
+sudo systemctl restart NetworkManager
+sudo systemctl daemon-reload
+sudo systemctl enable sddm.service
+sudo systemctl restart cups bluetooth
+sudo systemctl stop cups.socket
+loginctl show-session "$XDG_SESSION_ID"
+loginctl lock-session
+pacman -Ql systemd | grep reboot
+pacman -Ss dbus-broker
+cat /etc/sddm.conf
+ls -l /usr/bin/shutdown
+man 8 poweroff
+echo 'reboot' | logger
+printf 'shutdown завтра\n' > ~/plan.txt
+if systemctl is-active sddm; then echo 'вход работает'; fi
+case $(uname -m) in x86_64) echo '64 бита';; esac

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from . import actions, codex, games, health, journal, look, session, snap, upgrade
 from .actions import ALL, SESSION_AUDIO, Args, Refused, describe, steam_plan
 from .base import STATE, TropoError, sh
+from .look import PowerRestorePending
 
 SETTLE = 5          # секунд на то, чтобы служба успела упасть, если собиралась
 
@@ -41,6 +42,7 @@ class Outcome:
     ok: bool
     text: str
     later: bool = False         # записано, но подействует после перезагрузки: «работает» говорить нельзя
+    saved_only: bool = False    # запись проверена, действие ещё нет
 
 
 @contextmanager
@@ -129,6 +131,7 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
     out: list[str] = []
     bad: list[str] = []
     later = False
+    saved_only = False
     reboot_safe = True
     try:
         if big:
@@ -152,9 +155,14 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
                         out.append(keys.out)
                         break
                 upgrade.progress.get()("Устанавливаю пакеты Arch…")
-            r = ALL[name].run(args)
+            if name == "power_behavior":
+                with look.power_transaction(cid):
+                    r = ALL[name].run(args)
+            else:
+                r = ALL[name].run(args)
             out.append(r.out)
             later |= r.later
+            saved_only |= r.saved_only
             reboot_safe &= r.reboot_safe
             if not r.ok:
                 bad.append(f"не вышло {describe(name, args)}")
@@ -184,14 +192,18 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
             with suppress(OSError):            # возврат тоже может оборваться. Нет места на пункт меню: возвращаем без него
                 snap.way_back(pre)
         try:
-            back = _revert(pre, post or 0, units)
+            power = _power_snapshot(cid, steps)
+            if power:
+                journal.finish(cid, "started", post, note, units)
+            back = _revert_once(cid, pre, post or 0, units, power=power)
         except TropoError as e:
             raise TropoError(f"Изменение {cid} не удалось ({note}), и вернуть файлы сразу не вышло: {e}\n"
                              f"Исправь причину и набери: sudo tropo undo {cid}") from e
         snap.forget_way()
         if updating:
             _revive(before, health.probe())
-        back += _look_back(cid)
+        extra = _look_back(cid)
+        back = back.rstrip(".") + extra if extra.startswith(".") else back + extra
         journal.finish(cid, "reverted", post, note, units)
         upgrade.mark("unfinished").unlink(missing_ok=True)
         return Outcome(cid, False, f"{note}. {back}\n" + "\n".join(out))
@@ -201,7 +213,7 @@ def apply(steps: list[Step], goal: str, why: str, by: str, *, plan=None) -> Outc
         # Только после записи «готово»: оборвись всё между ними, загрузилось бы новое ядро, а файлы вернулись бы старые.
         snap.forget_way()
     upgrade.mark("unfinished").unlink(missing_ok=True)
-    return Outcome(cid, True, text, later)
+    return Outcome(cid, True, text, later, saved_only)
 
 
 def _reload() -> None:
@@ -258,6 +270,20 @@ def _revert(pre: int, post: int, units: dict[str, bool]) -> str:
     return "Вернул файлы как были."
 
 
+def _power_snapshot(cid: int, steps: list[Step]) -> bool:
+    return any(n == "power_behavior" for n, _ in steps) and look.power_snapshot_exists(cid)
+
+
+def _revert_once(cid: int, pre: int, post: int, units: dict[str, bool], *, power: bool) -> str:
+    # При повторе PowerDevil системные файлы уже могли вернуться. Не повторяем snapper после нового ручного выбора.
+    if power and look.power_system_reverted(cid):
+        return "Системные файлы уже вернул."
+    text = _revert(pre, post, units)
+    if power:
+        look.power_remember_system_revert(cid)
+    return text
+
+
 @alone()
 def undo(cid: int | None) -> str:
     """Отменить изменение агента. Перед отменой тоже делаем снимок.
@@ -274,18 +300,19 @@ def undo(cid: int | None) -> str:
     _not_entangled(row)
     before = snap.single(f"before undo {row['id']}")
     mark = upgrade.begin(row["id"])             # питание пропадёт посреди отмены: доделаем при загрузке
-    if any(n in BIG for n, _ in json.loads(row["steps"])):
+    steps = json.loads(row["steps"])
+    if any(n in BIG for n, _ in steps):
         with suppress(OSError):
             snap.way_back(before)
     try:
-        _revert(*_pair(row), json.loads(row["units"]))
+        _revert_once(row["id"], *_pair(row), json.loads(row["units"]), power=_power_snapshot(row["id"], steps))
     except TropoError:
         mark.unlink(missing_ok=True)            # про это человек уже знает, при загрузке вышло бы то же самое
         snap.forget_way()
         raise
     snap.forget_way()
     lost = _look_back(row["id"])
-    steps, note = json.loads(row["steps"]), row["note"] if row["note"] != session.LATER else ""
+    note = row["note"] if row["note"] != session.LATER else ""
     # После изменения уже перезагружались: служба сеанса работает по нему, и прежние настройки прочтёт только при загрузке.
     if row["at"] < session.booted() and any(
             n != "restart_unit" and a.get("unit") and not session.verb(a["unit"]) for n, a in steps):
@@ -300,10 +327,12 @@ def undo(cid: int | None) -> str:
 def _look_back(cid: int) -> str:
     """Файлы системы уже вернулись. Из-за темы и обоев отмену не бросаем: иначе она повторялась бы при каждой загрузке."""
     try:
-        look.restore(cid)
-    except (TropoError, OSError, KeyError, subprocess.SubprocessError):
+        note = look.restore(cid)
+    except PowerRestorePending:
+        raise  # журнал не должен сообщать «отменено» до подтверждения возврата питания
+    except (TropoError, OSError, Refused, KeyError, subprocess.SubprocessError):
         return ". Тему и обои вернуть не вышло, поправь их сам в настройках"
-    return ""
+    return note if isinstance(note, str) else ""
 
 
 def _pair(row: journal.Row) -> tuple[int, int]:
@@ -377,10 +406,10 @@ def recover(cid: int) -> bool:
             raise
         post = 0  # Даже если место кончилось, нужно вернуть базу вместе с пакетами.
     journal.finish(cid, "started", post)
-    _revert(row["pre"], post, json.loads(row["units"]))
+    _revert_once(cid, row["pre"], post, json.loads(row["units"]), power=_power_snapshot(cid, json.loads(row["steps"])))
     snap.forget_way()
-    _look_back(cid)
-    journal.finish(cid, "reverted", post, CUT)
+    note = _look_back(cid)
+    journal.finish(cid, "reverted", post, CUT + note if _power_snapshot(cid, json.loads(row["steps"])) else CUT)
     return False
 
 
@@ -414,8 +443,11 @@ def come_back(num: int) -> None:
     if row or (mark.exists() and mark.read_text().strip().isdigit()):
         snap.rollback(num)
         if row:
-            journal.finish(row["id"], "reverted", note=CUT)
-            mark.unlink(missing_ok=True)
+            if _power_snapshot(row["id"], json.loads(row["steps"])):
+                look.power_remember_system_revert(row["id"])
+            else:
+                journal.finish(row["id"], "reverted", note=CUT)
+                mark.unlink(missing_ok=True)
     elif not snap.forget_way_outside():
         raise TropoError("Не смог убрать лишний пункт из меню загрузки. Выбери в меню первый.")
     os.sync()

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from difflib import get_close_matches
 from pathlib import Path
 
 from . import __version__, base, journal
@@ -918,14 +919,60 @@ def cmd_mode(a: argparse.Namespace) -> None:
            "off": "Агент выключен."}[a.mode])
 
 
+class _Parser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        super().__init__(allow_abbrev=False, exit_on_error=False, **kwargs)
+        self.commands = {}
+        self.public = []
+
+    def parse_args(self, args=None, namespace=None):
+        words = list(sys.argv[1:] if args is None else args)
+        if words in (['help'], ['помощь']):
+            words = ['--help']
+        first = words[0] if words else ''
+        if words and not first.startswith('-') and first not in self.commands:
+            matches = get_close_matches(first.lower(), self.public, n=1, cutoff=0.8)
+            if matches:
+                self.exit(2, f'Ты про команду {matches[0]}?\n')
+            words.insert(0, 'do')
+
+        examples = {'yes': 'yes 12', 'no': 'no 12', 'crew-more': 'crew-more 12', 'night-time': 'night-time 22:00',
+                    'mode': 'mode ask', 'ask': 'ask почему нет звука', 'gate': 'gate status', 'try': 'try kate',
+                    'changes': 'changes -n 5', 'do': 'do нет звука'}
+        name = words[0] if words and words[0] in self.public else 'status'
+        example = examples.get(name, name)
+        try:
+            result, extra = self.parse_known_args(words, namespace)
+        except argparse.ArgumentError as error:
+            if first.startswith('-'):
+                reason = 'Не знаю такой ключ.'
+            elif error.argument_name and error.argument_name.startswith('-'):
+                reason = 'Проверь значение ключа.'
+                if error.argument_name == '--kind' and finds.KINDS:
+                    example = f'finds --kind {next(iter(finds.KINDS))}'
+            elif name == 'ask':
+                reason = 'Напиши вопрос.'
+            elif name in ('yes', 'no', 'crew-more', 'undo', 'rollback', 'post'):
+                reason = 'Укажи номер цифрами.'
+            else:
+                reason = 'Уточни, что нужно сделать.'
+        else:
+            if not extra:
+                return result
+            reason = 'Не знаю такой ключ.' if extra[0].startswith('-') else 'Лишние слова после команды.'
+        self.exit(2, f'{reason} Например, tropo {example}\n')
+
+
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="tropo", description="Агент Тропоклад OS", add_help=False)
+    p = _Parser(prog="tropo", description="Агент Тропоклад OS", add_help=False)
     p.add_argument("-h", "--help", action="help", help="показать эту справку")
     p.add_argument("-V", "--version", action="version", version=f"tropo {__version__}", help="версия")
     sub = p.add_subparsers(title="команды", metavar="")
+    p.commands = sub.choices
     p.set_defaults(run=cmd_status)
 
     def add(name: str, run, text: str) -> argparse.ArgumentParser:
+        p.public.append(name)
         s = sub.add_parser(name, help=text, description=text)
         s.set_defaults(run=run)
         return s

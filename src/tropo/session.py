@@ -1,11 +1,15 @@
 """Что держит сеанс. У systemd спрашиваем вторые имена служб и кто остановится следом."""
 
+import json
+import os
+import pwd
 import re
 import shlex
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from .base import sh
+from .base import DIAGNOSTIC_LIMIT, LIB, Refused, sh
 
 NAMES = (
     "plasmalogin", "sddm", "gdm", "lightdm", "greetd", "lxdm", "ly", "display-manager",
@@ -25,6 +29,216 @@ WHEN = f"Подействует после перезагрузки: сейча�
 DOWN = ("RequiredBy", "RequisiteOf", "BoundBy", "ConsistsOf", "PropagatesStopTo")
 UP = ("Requires", "Wants", "BindsTo", "Upholds")
 APART = ("Conflicts", "ConflictedBy")
+
+
+# Кто на самом деле принимает низкоуровневое событие, а не просто запрещает сон.
+POWER_EVENTS = {"lid": "handle-lid-switch", "power": "handle-power-key"}
+POWER_BUS = "org.kde.Solid.PowerManagement"
+POWER_PATH = "/org/kde/Solid/PowerManagement"
+POWER_BUTTONS = POWER_BUS + ".Actions.HandleButtonEvents"
+POWER_BUTTONS_PATH = POWER_PATH + "/Actions/HandleButtonEvents"
+POWERDEVIL_EXE = Path("/usr/lib/org_kde_powerdevil")
+PROC = Path("/proc")
+POWER_UNKNOWN = "Не удалось узнать, кто держит крышку или кнопку питания. Ничего не менял."
+POWER_FOREIGN = "Крышку или кнопку питания держит другой сеанс или программа. Ничего не менял."
+
+
+@dataclass(frozen=True)
+class PowerOwner:
+    """Конкретный живой сеанс PowerDevil, а не имя из пояснения inhibitor."""
+    person: str
+    uid: int
+    pid: int
+    session: str
+
+
+def _power_query(*cmd):
+    try:
+        result = sh(*cmd, timeout=10, errors=False, max_bytes=DIAGNOSTIC_LIMIT)
+    except OSError as error:
+        raise Refused(POWER_UNKNOWN) from error
+    if not result.ok:
+        raise Refused(POWER_UNKNOWN)
+    return result.out.strip()
+
+
+def power_inhibitors(event: str) -> list[tuple[int, int]]:
+    """systemd >= 257: машинный формат, WHAT разделён двоеточиями, WHO лишь пояснение."""
+    if event not in POWER_EVENTS:
+        raise Refused("Нужно выбрать lid или power.")
+    try:
+        raw = _power_query("systemd-inhibit", "--list", "--json=short", "--no-pager")
+        if not raw:
+            # systemd не печатает таблицу без строк даже в JSON. Пустоту подтверждаем ответом logind,
+            # иначе пропажа шины не должна стать разрешением записать неработающую настройку.
+            got = json.loads(_power_query("busctl", "--system", "--json=short", "call", "org.freedesktop.login1",
+                                          "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"))
+            if got != {"type": "a(ssssuu)", "data": [[]]}:
+                raise Refused(POWER_UNKNOWN)
+            return []
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            raise Refused(POWER_UNKNOWN)
+        holders = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("what"), str):
+                raise Refused(POWER_UNKNOWN)
+            if POWER_EVENTS[event] not in row["what"].split(":"):
+                continue
+            uid, pid = row.get("uid"), row.get("pid")
+            if row.get("mode") != "block" or type(uid) is not int or type(pid) is not int or uid < 0 or pid <= 0:
+                raise Refused(POWER_UNKNOWN)
+            holders.append((uid, pid))
+        return list(dict.fromkeys(holders))
+    except (ValueError, KeyError, TypeError) as error:
+        raise Refused(POWER_UNKNOWN) from error
+
+
+def _active_power_session(uid: int) -> str:
+    """Не используем первый попавшийся HOME: нужен активный локальный графический сеанс этого UID."""
+    try:
+        caller = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID")
+        if uid < 1000 or (caller is not None and int(caller) != uid):
+            raise Refused(POWER_FOREIGN)
+        rows = json.loads(_power_query("loginctl", "list-sessions", "--json=short", "--no-pager"))
+        if not isinstance(rows, list):
+            raise Refused(POWER_UNKNOWN)
+        active = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise Refused(POWER_UNKNOWN)
+            if row.get("uid") != uid or not row.get("seat"):
+                continue
+            sid = row.get("session")
+            if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", sid):
+                raise Refused(POWER_UNKNOWN)
+            raw = _power_query("loginctl", "show-session", sid, "-p", "Active", "-p", "Remote", "-p", "Type",
+                               "-p", "User", "-p", "Class", "-p", "Seat")
+            props = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+            if (props.get("Active") == "yes" and props.get("Remote") == "no" and props.get("User") == str(uid)
+                    and props.get("Type") in ("wayland", "x11") and props.get("Class") in ("user", "user-early")
+                    and props.get("Seat") == row["seat"]):
+                active.append(sid)
+        if len(active) != 1:
+            raise Refused(POWER_FOREIGN)
+        return active[0]
+    except (KeyError, TypeError, ValueError) as error:
+        raise Refused(POWER_UNKNOWN) from error
+
+
+def as_power_person(owner: PowerOwner, *args):
+    """Фиксированные команды в шине/папке этого человека, полномочия root туда не передаём."""
+    try:
+        if pwd.getpwuid(owner.uid).pw_name != owner.person:
+            raise Refused(POWER_FOREIGN)
+        return sh(str(LIB / "as-person"), *args, timeout=10, errors=False, max_bytes=DIAGNOSTIC_LIMIT,
+                  env={"TROPO_PERSON": owner.person})
+    except (KeyError, OSError) as error:
+        raise Refused(POWER_UNKNOWN) from error
+
+
+def power_bus(owner: PowerOwner, *args):
+    result = as_power_person(owner, "busctl", "--user", "--no-pager", "--timeout=5s", *args)
+    if not result.ok:
+        raise Refused("PowerDevil не ответил. Нельзя подтвердить настройку.")
+    return result.out.strip()
+
+
+def _without_plasma() -> None:
+    """Без держателя ещё нельзя писать logind: PowerDevil мог просто не успеть запуститься."""
+    try:
+        raw = _power_query("loginctl", "list-sessions", "--json=short", "--no-pager")
+        if not raw:
+            got = json.loads(_power_query("busctl", "--system", "--json=short", "call", "org.freedesktop.login1",
+                                          "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListSessions"))
+            if got != {"type": "a(susso)", "data": [[]]}:
+                raise Refused(POWER_UNKNOWN)
+            return
+        rows = json.loads(raw)
+        if not isinstance(rows, list):
+            raise Refused(POWER_UNKNOWN)
+        for row in rows:
+            sid = row.get("session") if isinstance(row, dict) else None
+            if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", sid):
+                raise Refused(POWER_UNKNOWN)
+            raw = _power_query("loginctl", "show-session", sid, "-p", "Type", "-p", "Class", "-p", "Desktop")
+            props = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+            if not props.get("Type") or not props.get("Class"):
+                raise Refused(POWER_UNKNOWN)
+            # Даже неактивная Plasma может снова захватить событие. Неизвестный графический сеанс — тоже не доказательство.
+            desktop = props.get("Desktop", "").casefold()
+            if ("plasma" in desktop or "kde" in desktop or
+                    (not desktop and props["Type"] in ("wayland", "x11"))):
+                raise Refused("Сеанс Plasma есть или его не удалось исключить, а PowerDevil сейчас не держит событие. "
+                              "Ничего не менял. Дождись запуска PowerDevil и повтори просьбу.")
+    except (ValueError, KeyError, TypeError) as error:
+        raise Refused(POWER_UNKNOWN) from error
+
+
+def power_owner(event: str) -> PowerOwner | None:
+    """None только если достоверно нет низкоуровневого держателя; при неизвестности отказ."""
+    holders = power_inhibitors(event)
+    if not holders:
+        _without_plasma()
+        return None
+    if len(holders) != 1:
+        raise Refused(POWER_FOREIGN)
+    uid, pid = holders[0]
+    try:
+        exe = (PROC / str(pid) / "exe").readlink()
+        if exe != POWERDEVIL_EXE:
+            raise Refused(POWER_FOREIGN)
+        owner = PowerOwner(pwd.getpwuid(uid).pw_name, uid, pid, _active_power_session(uid))
+        # Имя службы на шине должно принадлежать тому самому процессу, который держит событие.
+        got = power_bus(owner, "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "GetConnectionUnixProcessID", "s", POWER_BUS)
+        if got != f"u {pid}":
+            raise Refused(POWER_FOREIGN)
+        power_profile(owner)  # процесс владеет шиной, но должен ещё отвечать на своём интерфейсе
+        return owner
+    except (OSError, KeyError) as error:
+        raise Refused(POWER_UNKNOWN) from error
+
+
+def power_profile(owner: PowerOwner) -> str:
+    got = power_bus(owner, "call", POWER_BUS, POWER_PATH, POWER_BUS, "currentProfile")
+    match = re.fullmatch(r's "(AC|Battery|LowBattery)"', got)
+    if not match:
+        raise Refused("PowerDevil не сообщил активный профиль.")
+    return match[1]
+
+
+def power_refresh(owner: PowerOwner) -> None:
+    power_bus(owner, "call", POWER_BUS, POWER_PATH, POWER_BUS, "refreshStatus")
+
+
+def power_lid(owner: PowerOwner) -> tuple[int, bool]:
+    """Реальный ответ активного действия; второй флаг учитывает внешний монитор."""
+    action = power_bus(owner, "call", POWER_BUS, POWER_BUTTONS_PATH, POWER_BUTTONS, "lidAction")
+    triggers = power_bus(owner, "call", POWER_BUS, POWER_BUTTONS_PATH, POWER_BUTTONS, "triggersLidAction")
+    got = re.fullmatch(r"i (\d+)", action)
+    if not got or triggers not in ("b true", "b false"):
+        raise Refused("PowerDevil не сообщил действующую настройку крышки.")
+    return int(got[1]), triggers == "b true"
+
+
+LOGIND_POWER_KEYS = {"lid": ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked"),
+                     "power": ("HandlePowerKey",)}
+
+
+def logind_power_value(key: str) -> str:
+    """Читаем действующее значение из login1, не файл, который мог не примениться."""
+    if key not in (*LOGIND_POWER_KEYS["lid"], *LOGIND_POWER_KEYS["power"], "Docked"):
+        raise Refused("Неизвестная настройка питания logind.")
+    raw = _power_query("busctl", "--system", "--no-pager", "get-property", "org.freedesktop.login1",
+                       "/org/freedesktop/login1", "org.freedesktop.login1.Manager", key)
+    if key == "Docked" and raw in ("b true", "b false"):
+        return raw[2:]
+    match = re.fullmatch(r's "([a-z-]*)"', raw)
+    if key != "Docked" and match:
+        return match[1]
+    raise Refused("Не удалось прочитать действующую настройку питания logind.")
+
 
 class _Units(dict[str, dict[str, list[str]]]):
     def ask(self, units: list[str]) -> None:
@@ -95,6 +309,7 @@ _STOPS = {"stop", "restart", "try-restart", "reload-or-restart", "try-reload-or-
 _NOW = {"enable", "reenable", "disable", "mask"}
 _LOGIN = re.compile(r"\bloginctl\b(?:(?!\bloginctl\b)[^\n;|&])*\b(?:terminate|kill)-(?:session|user|seat)\b")
 _POWER_WORDS = {"reboot", "shutdown", "halt", "poweroff", "kexec", "soft-reboot"}
+_SYSTEM_ACTIONS = _POWER_WORDS | {'isolate', 'default', 'exit', 'rescue', 'emergency'}
 _POWER = re.compile(rf"(?<![\w.-])(?:{'|'.join(_POWER_WORDS)})(?![\w./-])|\b(?:tel)?init\b[\s'\"]+[0-6sS]\b")
 _SESSION = re.compile(r'\b(?:kwin(?:_(?:wayland|x11)\w*)?|startplasma\w*|plasmalogin|sddm|gdm|'
                       r'lightdm|greetd|Xorg|gnome-shell|systemd-logind|dbus-broker\w*|dbus-daemon)\b', re.I)
@@ -113,7 +328,7 @@ _DATA = {
     "pacman", "apt", "apt-get", "dnf", "paru", "yay", "rm", "ls", "grep", "zgrep", "rg", "sed", "journalctl", "man", "cp", "mv",
     "git", "dmesg", "last", "which", "less", "logger", "touch", "chmod", "chown", "head", "tail", "stat", "diff", "sort", "cut",
     "wc", "mkdir", "readlink", "type", "whereis", "whatis", "notify-send", "kdialog", "zenity",
-    "tldr", "info", "apropos", "adb", "fastboot", "virsh",      # последние три выключают чужую машину
+    "mail", "tldr", "info", "apropos", "adb", "fastboot", "virsh",      # последние три выключают чужую машину
 }
 _KILL_OPTIONS = {
     'pkill': ('uUqgGOpPstFr', 'user uid euid ruid queue pgroup group older pid parent session terminal pidfile runstates '
@@ -123,6 +338,36 @@ _KILL_OPTIONS = {
 _USERS = {'u', 'U', 'user', 'uid', 'euid', 'ruid'}
 _LOGOUT = re.compile(r'/Shutdown\b(?:(?!/Shutdown).)*\blogout|\bgnome-session-quit\b|\b(?:swaymsg|hyprctl dispatch) exit\b')
 _SHELLS = {"sh", "bash", "dash", "ash", "zsh", "ksh", "fish", "csh", "tcsh"}
+_DANGER = _SYSTEM_ACTIONS | set(NAMES) | set(_KILL_OPTIONS) | {
+    'loginctl', 'kill', 'logout', 'gnome-session-quit', 'graphical.target',
+}
+
+
+def _dynamic(word):
+    return '$' in word or '`' in word
+
+
+_WORDS = r"""(?:echo|printf)[ \t]++(?:"[^"$`\\]*+"|'[^']*+'|[\w ./,:+-])++"""
+_PRINTED = re.compile(rf'\A\s*+(?:{_WORDS}|\({_WORDS}\))\s*+(?:&&|;|\n)')
+
+
+def _uncertain(text):
+    """Команду не восстановили. Ищем один признак во всём совете, включая данные и определения."""
+    # Простая печать в начале совета не передаёт слова следующей команде.
+    text = _PRINTED.sub('', text)
+    # У printf обратная черта может быть и границей слова, и экранированием буквы.
+    if '\\' in text:
+        text += ' ' + re.sub(r'\\[nrt0]', ' ', text)
+    plain = text.replace('\\\n', '').translate(str.maketrans('', '', "'\"\\"))
+    for match in re.finditer(r'[\w-]+(?:\.(?:service|target|socket|scope|slice)\b)?', plain):
+        word = match[0]
+        name = word.removesuffix('.service').removesuffix('.target')
+        if (word in _DANGER or name in _DANGER or _SESSION.fullmatch(name)
+                or HOLDS.fullmatch(word if '.' in word else word + '.service')
+                or name.removeprefix('systemd-') in _POWER_WORDS):
+            return f'Не могу точно сказать, что она запустит, а там есть {word[:64]}.'
+    # Одно слово init бывает и в мирных советах: starship init bash.
+    return 'Не могу точно сказать, что она запустит, а там есть init.' if re.search(r'\b(?:tel)?init\s+[0-6sS]\b', plain) else ''
 
 
 def _options(args, short='', long='', *, intermixed=False):
@@ -176,7 +421,7 @@ def _systemctl(words):
     if not args:
         return ''
     verb, *units = args
-    if verb in _POWER_WORDS | {'isolate', 'default', 'exit', 'rescue', 'emergency'}:
+    if verb in _SYSTEM_ACTIONS:
         return _risk(f'systemctl {verb}')
     if verb not in _STOPS and not (verb in _NOW and '--now' in words):
         return ''
@@ -211,7 +456,7 @@ def _wide(text):
 # Разделители важны только вне кавычек. shlex снимает кавычки уже с отдельного слова.
 _REDIR = r'(?:\d+|\{\w+\})?(?:<<<|<<-?|>>|[<>]&|>\||<>|[<>])|&>>?'
 _TOKEN = re.compile(r"""[ \t\r]+|\#[^\n]*|[<>$]\([^)]*\)|`[^`]*`|""" + rf'(?P<io>{_REDIR})|' +
-                    r"""\|[|&]|&&|[;|&()\n]|(?:[^\s;|&()<>'"\\`]+|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)+|.""")
+                    r"""\|[|&]|&&|;;|[;|&()\n]|(?:[^\s;|&()<>'"\\`]+|'[^']*'|"(?:[^"\\]|\\.)*"|\\.)+|.""")
 _AUTO = re.compile(r'(?:\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zlogin|xprofile|xinitrc)|'
                    r'rc\.local|profile|bash\.bashrc|profile\.d|autostart|.*\.service\.d|cron(?:tab|\..*)?|.*\.(?:service|timer))')
 
@@ -229,13 +474,28 @@ class _Limit(Exception):
     pass
 
 
+_FUNCTION = re.compile(r'(?:function\s+([\w-]+)\b(?:[ \t]*\([ \t]*\))?|([\w-]+)[ \t]*\([ \t]*\))')
+_GROUPS = {'(': ')', '{': '}', 'for': 'done', 'while': 'done', 'until': 'done', 'if': 'fi', 'case': 'esac'}
+
+
+class _Group:
+    def __init__(self, end, function, start):
+        self.end = end
+        self.function = function
+        self.start = start
+        self.pattern = end == 'esac'
+        self.parts = []
+
+
 class _Script:
-    """Помним только файлы и переменные совета."""
+    """Помним только файлы, функции и переменные совета."""
 
     def __init__(self):
+        self.uncertain = False
+        self.functions = {}
         self.files, self.names, self.memo = {}, {}, {}
-        self.version, self.left, self.output = 0, 120_000, ''
-        self.until = time.process_time() + 0.5   # своё время: на слабом компьютере долго отвечает systemd, это не повод
+        self.version, self.left, self.output = 0, 800_000, ''
+        self.until = time.process_time() + 0.10   # Оставляем время на проверку исходного текста.
 
     def spend(self, size):
         self.left -= size
@@ -249,6 +509,8 @@ class _Script:
         return ''
 
     def nested(self, text, stream=''):
+        if len(text) > 120_000:
+            raise _Limit
         self.spend(len(text) + len(stream) + 32)
         key = text, stream, self.version
         if key not in self.memo:
@@ -269,9 +531,19 @@ class _Script:
             return self.nested('\n'.join(_scheduled(data, system)))
         return ''
 
+    def script_file(self, word):
+        path = Path(word)
+        if path in self.files:
+            return self.nested(self.files[path])
+        # Запись в другой известный файл не задаёт содержимое этого скрипта.
+        self.uncertain |= not self.files or _dynamic(word) or word.startswith('<(')
+        return ''
+
     def run(self, text, stream):
         args, dest, redirect, append, groups = [], '', '', False, []
         text = text.replace('\\\n', '') + '\n'
+        function = ''
+        piped = False
         pos = after = 0
         while pos < len(text):
             self.spend(8)
@@ -279,40 +551,75 @@ class _Script:
             raw, pos = token[0], token.end()
             if raw.startswith((' ', '\t', '\r', '#')):
                 continue
-            if raw in (';', '&', '&&', '|', '|&', '||', '(', ')', '\n'):
-                if raw == '\n' and after:
-                    pos, after = after, 0
+            if raw == '\n' and after:
+                pos, after = after, 0
+            if raw == '\n' and piped:
+                continue
+            piped = raw in ('|', '|&')
+            inner = [] if raw.startswith("'") else re.findall(r'[$<>]\(([^)]*)|`([^`]*)', raw)
+            if inner and (why := _wide(' ; '.join(a or b for a, b in inner))):
+                return why
+            group = groups[-1] if groups else None
+            if group and group.end == 'esac':
+                if group.pattern and raw != 'esac':
+                    group.pattern = raw != ')'
+                    continue
+                if raw == ';;':
+                    group.pattern = True
+
+            closing = group and raw == group.end and (raw == ')' or (not args and not redirect))
+            if not args and not redirect and not closing:
+                if raw in ('then', 'elif', 'else', 'do', '!'):
+                    if group and raw in ('elif', 'else'):
+                        group.parts.append('\n')
+                    continue
+                if raw in _GROUPS:
+                    if len(groups) >= 512:
+                        raise _Limit
+                    groups.append(_Group(_GROUPS[raw], function, pos))
+                    function = ''
+                    if raw != 'for':
+                        continue
+                elif header := _FUNCTION.match(text, token.start()):
+                    function = header[1] or header[2]
+                    pos = header.end()
+                    continue
+            if closing or raw in (';', ';;', '&', '&&', '|', '|&', '||', '(', ')', '\n'):
                 if args or dest or stream:
                     self.output = stream
                     if why := self.call(args, stream) or (dest and self.save(dest, append)):
                         return why
                     stream = '' if dest else self.output
-                    if groups and raw not in ('|', '|&'):
-                        self.spend(len(stream))
-                        groups[-1] += stream
-                    stream = stream if raw in ('|', '|&') else ''
+                    if not piped:
+                        if group:
+                            self.spend(len(stream))
+                            group.parts.append(stream)
+                        stream = ''
                     args, dest, redirect = [], '', ''
-                if raw == '(':
-                    groups.append('')
-                elif raw == ')' and groups:
-                    stream = groups.pop()       # всё, что сказали команды в скобках, может уйти в трубу или файл
-                continue
-            if raw == '{' and not args:
-                groups.append('')
-                continue
-            if raw == '}' and not args and groups:
-                stream = groups.pop()
+                if group and raw == ';;':
+                    group.parts.append('\n')
+                if closing:
+                    groups.pop()
+                    if group.function:
+                        self.spend(pos - group.start)
+                        body = text[group.start:token.start()]
+                        self.put(self.functions, group.function, '{ ' + body + '\n}')
+                    else:
+                        stream = ''.join(group.parts)
                 continue
             if token['io']:
                 redirect = raw[1:] if raw.startswith(('1>', '0<')) else raw
                 continue
-            inner = [] if raw.startswith("'") else re.findall(r'[$<>]\(([^)]*)|`([^`]*)', raw)
-            if inner and (why := _wide(' ; '.join(a or b for a, b in inner))):
-                return why
-            try:
-                word = shlex.split(raw, comments=False)[0] if re.search(r'''['"\\]''', raw) else raw
-            except ValueError:
-                return _wide(' '.join(args) + ' ' + token.string[token.start():])
+            word = raw
+            if raw[0] in ("'", '"') and raw.endswith(raw[0]) and raw.count(raw[0]) == 2 and '\\' not in raw:
+                word = raw[1:-1]
+            elif re.search(r"['\"\\]", raw):
+                if len(raw) > 16_000:
+                    raise _Limit  # shlex собирает слово по букве.
+                try:
+                    word = shlex.split(raw, comments=False)[0]
+                except ValueError:
+                    return _wide(' '.join(args) + ' ' + token.string[token.start():])
             if redirect in ('>', '>>', '>|', '&>', '&>>'):
                 dest, append = word, redirect.endswith('>>')
             elif redirect == '<':
@@ -336,7 +643,8 @@ class _Script:
         if words[:1] == ['for'] and words[2:3] == ['in']:
             return self.put(self.names, words[1], words[3:])
         if len(words) == 1 and (match := re.fullmatch(r'(\w+)=(.*)', words[0], re.S)):
-            return self.put(self.names, match[1], match[2].split())
+            return self.put(self.names, match[1], [match[2]])
+        # Скрипт из переменной передаётся в -c целиком. Разбиение нужно на месте команды.
         expanded = [self.names.get(w.strip('${}'), [w]) if w.startswith('$') else [w] for w in words]
         self.spend(sum(map(len, expanded)))
         words = [w for group in expanded for w in group]
@@ -345,17 +653,35 @@ class _Script:
             self.spend(len(words))
             cmd, *args = words
             name = cmd.rsplit('/', 1)[-1]
-            if cmd in ('!', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', '{') or re.match(r'^\w+=', cmd):
+            if re.match(r'^\w+=', cmd):
                 words = args
                 continue
-            if '$' in cmd or '`' in cmd:
-                return _wide(' '.join(words))
+            if _dynamic(cmd) or cmd.startswith(('<(', '>(')):
+                self.uncertain = True
+                return ''
+            if re.search(r'\s', cmd):
+                return self.nested(' '.join(words), stream)
+            if cmd in self.functions:
+                if not args:
+                    return self.nested(self.functions[cmd], stream)
+                saved = self.names
+                self.spend(len(saved))
+                self.names = saved | {str(i): [value] for i, value in enumerate(args, 1)}
+                self.version += 1
+                why = self.nested(self.functions[cmd], stream)
+                self.names = saved
+                self.version += 1
+                return why
             if name in _SHELLS:
                 opts, rest = _options(args, 'oO', 'rcfile init-file')
                 if 'c' in opts or 'command' in opts:
-                    return self.nested(rest[0], stream) if rest else self.nested(stream)
+                    if rest and rest[0]:
+                        return self.nested(rest[0], stream)
+                    self.uncertain = True
+                    return self.nested(stream)
                 if rest and 's' not in opts and rest[0] not in ('-', '/dev/stdin'):
-                    return self.nested(self.files.get(Path(rest[0]), ''))
+                    return self.script_file(rest[0])
+                self.uncertain |= not stream
                 return self.nested(stream)
             if name in ('su', 'runuser', 'script', 'sg'):
                 for i, arg in enumerate(args):
@@ -386,22 +712,26 @@ class _Script:
                     return self.nested(stream)
                 if len(tail) == 1 or re.search('[ ;|&]', tail[0]):
                     return self.nested(' '.join(tail), stream)
-            if name == 'xargs' and stream:
-                if marker := opts.get('I') or opts.get('replace'):
+            if name == 'sudo' and not rest and {'i', 's', 'login', 'shell'}.intersection(opts):
+                self.uncertain |= not stream
+                return self.nested(stream)
+            if name in ('xargs', 'parallel'):      # откуда придут слова, видно не всегда
+                self.uncertain |= any(a.rsplit('/', 1)[-1] in _SHELLS | {'systemctl'} for a in rest)
+            if name == 'xargs':
+                if stream and (marker := opts.get('I') or opts.get('replace')):
                     self.spend(sum(a.count(marker) for a in rest) * len(stream))
                     value = stream.strip()
                     rest = [a.replace(marker, value) for a in rest]
-                elif rest and rest[-1] != '-c':
+                elif stream and (not rest or rest[-1] != '-c'):
                     return self.nested(shlex.join(rest) + ' ' + stream)
-                elif not rest:
-                    return self.nested(stream)
             words = rest[skip:]
         else:
             return ''
         line = ' '.join(words)
         if name in _POWER_WORDS or (name in ('init', 'telinit') and set(args).intersection('0123456sS')):
-            return _risk(line)
+            return _risk(name)
         if name == 'systemctl':
+            self.uncertain |= any(map(_dynamic, args)) and bool((_STOPS | _NOW).intersection(args) or _dynamic(args[0]))
             return _systemctl(args)
         if name in ('pkill', 'killall'):
             return _kill(name, args)
@@ -435,6 +765,7 @@ class _Script:
             if name != 'cat':
                 return self.nested('\n'.join(_scheduled(self.output)))
         elif name in ('eval', 'trap'):
+            self.uncertain |= name == 'eval' and (not args or any(map(_dynamic, args)))
             return self.nested(' '.join(args) if name == 'eval' else next(iter(args), ''))
         elif name == 'find':
             for i, arg in enumerate(args):
@@ -442,8 +773,8 @@ class _Script:
                     end = next((j for j in range(i + 1, len(args)) if args[j] in (';', '+')), len(args))
                     if why := self.nested(shlex.join(args[i + 1:end])):
                         return why
-        elif name in ('.', 'source') and args:
-            return self.nested(self.files.get(Path(args[0]), ''))
+        elif name in ('.', 'source'):
+            return self.script_file(args[0] if args else '')
         elif Path(cmd) in self.files:
             return self.nested(self.files[Path(cmd)])
         elif name not in _DATA or (name in ('git', 'rg', 'less', 'man') and
@@ -465,7 +796,11 @@ class _Script:
 
 def command(text: str) -> str:
     """Почему совет может закрыть сеанс. Защита от ошибки, а не от злого умысла."""
+    if '/proc/sysrq-trigger' in text:
+        return _risk('/proc/sysrq-trigger')
     try:
-        return _Script().nested(text)
+        script = _Script()
+        why = script.nested(text)
+        return why or (_uncertain(text) if script.uncertain else '')
     except (_Limit, RecursionError):
         return 'Не удалось проверить весь совет. Выполнять его опасно для сеанса. Раздели совет на части.'

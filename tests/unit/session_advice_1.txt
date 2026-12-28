@@ -1,0 +1,81 @@
+run() { "$@"; }; run sudo systemctl reboot
+asroot() { sudo "$@"; }; asroot shutdown -h now
+retry() { "$@" || "$@"; }; retry systemctl restart display-manager
+finish() { $*; }; finish sudo poweroff
+apply() { local action="$1"; sudo $action; }; apply 'systemctl restart dbus'
+now() { "$1"; }; now /usr/bin/reboot
+fix() { shift; sudo "$@"; }; fix экран systemctl restart sddm.service
+set -- sudo systemctl restart systemd-logind; "$@"
+set -- reboot; sudo "$1"
+set -- sudo halt; $*
+cmd='sudo reboot'; eval "$cmd"
+line='systemctl restart gdm'; sudo bash -c "$line"
+job='loginctl terminate-user 1000'; sh -c "$job"
+print_cmd() { echo 'sudo poweroff'; }; eval "$(print_cmd)"
+what() { echo re'boot'; }; sudo $(what)
+printf 'sudo reboot\n' | bash
+printf '%s\n' 'systemctl stop sddm' | sudo sh -s
+cat <<< 'sudo systemctl restart dbus-broker' | sh
+bash <(echo 'sudo shutdown now')
+source <(printf 'sudo reboot\n')
+echo 'sudo reboot' > /tmp/update.sh; . /tmp/update.sh
+echo 'systemctl restart lightdm' | tee ~/fix.sh; sudo bash ~/fix.sh
+printf 'sudo poweroff' > end.sh; sh < end.sh
+while read -r line; do $line; done <<< 'sudo reboot'
+echo 'systemctl restart sddm' | while read -r c; do sudo $c; done
+printf '%s\n' reboot | xargs -n 1 sudo bash -c
+echo 'sudo reboot' | xargs -I CMD sh -c CMD
+printf 'poweroff\0' | xargs -0 -n1 sh -c
+for unit in cups sddm; do sudo systemctl restart "$unit"; done
+for cmd in sync reboot; do sudo "$cmd"; done
+if test -e /etc/arch-release; then sudo systemctl isolate multi-user.target; fi
+sudo systemctl --now disable display-manager.service
+sudo systemctl stop user@1000.service
+loginctl terminate-session "$XDG_SESSION_ID"
+qdbus6 org.kde.Shutdown /Shutdown logout
+killall kwin_wayland
+pkill -x Xorg
+sudo telinit 6
+sudo systemctl restart graphical.target
+sudo systemctl start poweroff.target
+
+retry() { "$@" || "$@"; }; retry sudo pacman -Syu
+root() { sudo "$@"; }; root systemctl restart cups
+say() { echo "$1"; }; say 'не забудь reboot после обновления'
+msg() { printf '%s\n' "$@"; }; msg 'Проверь sddm'
+for unit in cups bluetooth; do sudo systemctl restart "$unit"; done
+for pkg in kate dolphin; do pacman -Qi "$pkg"; done
+for p in sddm dbus; do systemctl status "$p"; done
+while read -r pkg; do pacman -Qi "$pkg"; done < packages.txt
+while read -r c; do $c; done <<< 'uname -r'
+set -- sudo pacman -Syu; "$@"
+cmd='lsblk -f'; eval "$cmd"
+sh -c 'echo reboot'
+bash -c 'journalctl -u sddm -b'
+echo 'df -h' | sh
+bash <(echo 'uname -a')
+source ~/.bashrc
+. /etc/os-release; echo "$PRETTY_NAME"
+printf 'date\n' | xargs -L1 bash -c
+find ~/Загрузки -name '*.part' -print0 | xargs -0 ls -lh
+sudo systemctl restart bluetooth.service
+systemctl --user restart wireplumber
+systemctl is-active systemd-logind
+systemctl status display-manager.service
+systemctl cat dbus-broker.service
+sudo systemctl reload systemd-logind
+loginctl list-sessions
+last reboot | head
+journalctl -b -1 | grep shutdown
+pacman -Q sddm
+ls /usr/share/sddm/themes
+man reboot
+which poweroff
+echo 'sudo reboot' >> ~/notes.txt
+printf '%s\n' 'Проверь dbus' | tee ~/todo
+sudo pacman -S --needed cups
+sudo systemctl enable --now cups.socket
+pkill -x firefox
+killall -HUP cupsd
+if grep -q reboot ~/notes.txt; then echo завтра; fi
+( echo reboot; date ) > ~/memo

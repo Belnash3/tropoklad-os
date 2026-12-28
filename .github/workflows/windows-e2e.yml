@@ -1,0 +1,43 @@
+name: Малыш на рабочем столе Windows
+# Настоящие мышь и клавиатура на учебном окне. Пока только кнопкой: сначала проверим, что стол на GitHub её выдерживает.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  poligon:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Собрать Полигон и Пробу
+        timeout-minutes: 3
+        run: dotnet build windows/e2e/Proba/Proba.csproj -c Release
+      - name: Проверить мышь и клавиатуру
+        timeout-minutes: 5
+        run: .\windows\e2e\Proba\bin\Release\net48\Proba.exe
+      - name: Снять экран, если Проба не успела
+        if: failure() && hashFiles('failure-*.png') == ''
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+          $canvas = [System.Drawing.Graphics]::FromImage($image)
+          try {
+            $canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+            $image.Save((Join-Path $PWD 'failure-00.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          } finally {
+            $canvas.Dispose()
+            $image.Dispose()
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: poligon-screen
+          path: failure-*.png
+          if-no-files-found: error

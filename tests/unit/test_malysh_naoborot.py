@@ -46,7 +46,9 @@ class Pairs(unittest.TestCase):
             self.assertEqual(desk.quick(phrase, alone=True), [], phrase)
 
     def test_pause_at_once(self):
-        for phrase in ('поставь музыку на паузу', 'поставь фильм на паузу', 'останови песню', 'останови музыку'):
+        self.assertEqual(desk.quick('поставь запись на паузу', alone=True), [])
+        for phrase in ('поставь музыку на паузу', 'поставь фильм на паузу', 'останови песню', 'останови музыку',
+                       'сделай паузу', 'паузу сделай'):
             self.assertEqual(desk.quick(phrase, alone=True), [('player', {'do': 'pause'})], phrase)
 
     def test_dialogue(self):

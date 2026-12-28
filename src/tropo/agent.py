@@ -354,9 +354,15 @@ def _step(action: str, args: dict[str, str], why: str, report: Report, screen: S
         if not screen.ask(text):
             return "The person said no. Do not do this. Suggest something else or finish."
     done = engine.apply([(action, args)], report.goal[:200], why, by)
+    if action == "power_behavior" and done.ok and done.saved_only:
+        report.changes.append(done.id)
+        if said in report.back:
+            report.back.remove(said)
+        screen.say(f"  записал ({done.id}): {said}. {done.text}")
+        return f"Saved only; the actual effect is NOT confirmed. Tell the person to check it.\n{done.text}"
     screen.say(f"  {'записал' if done.later else 'сделал' if done.ok else 'вернул назад'} ({done.id}): {said}"
                + (f". {session.WHEN}" if done.later else ""))
-    if action == "update_system" and done.text:
+    if (action == "update_system" or (action == "power_behavior" and done.ok)) and done.text:
         screen.say(done.text)
     if done.ok:
         report.changes.append(done.id)
@@ -448,7 +454,9 @@ def undo_last(goal: str, screen: Screen) -> Report:
         if not screen.ask(f"Отменить последний шаг: {title}?"):
             return Report(goal, "Ничего не менял. Другой шаг отменяется в окне «Тропо»: "
                                 "открой его на тропе и нажми «Отменить этот шаг».", answered=True)
-        engine.undo(row["id"])
+        text = engine.undo(row["id"])
+        if any(n == "power_behavior" for n, _ in json.loads(row["steps"])):
+            title = text
     except (TropoError, OSError) as error:
         return Report(goal, str(error), answered=True)
     return Report(goal, f"Отменил: {title}.", answered=True)
