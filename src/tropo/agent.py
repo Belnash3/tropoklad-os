@@ -428,20 +428,13 @@ def undo_last(goal: str, screen: Screen) -> Report:
 
 
 def request(goal: str, screen: Screen) -> Report:
-    if answer := known.help_text(goal):
-        return Report(goal, answer, answered=True)
     if known.undoing(goal):
         return undo_last(goal, screen)
-    if program := known.installation(goal):
-        if not program.steps:
-            return Report(goal, program.text, answered=True)
-        return repair(program, goal, screen, "человек")
-    found = known.scan(goal)
-    problem = known.match(goal, found)
+    problem, found = known.local(goal, full=True)
     if problem:
+        if not problem.steps:
+            return Report(goal, problem.text, answered=True)
         report = repair(problem, goal, screen, "человек")
-    elif reason := known.plain(goal, found):
-        report = Report(goal, reason, answered=True)
     else:
         try:
             report = strong(goal, screen, "Codex") or run(goal, screen, "человек", findings=tuple(found))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -19,8 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import codex, fetch, games, pacnew, programs, selfupdate, session, snap, upgrade
-from .base import LIB, Done, Refused, TropoError, sh, write_atomic
-from .health import failed_units
+from .base import DIAGNOSTIC_LIMIT, LIB, Done, Refused, TropoError, Unclear, diagnostic_output, sh, write_atomic
+from .health import failed_units, has_route
 
 Args = dict[str, str]
 LIMIT = 4000
@@ -189,8 +190,12 @@ def _unit(a: Args) -> str:
 
 def check_unit(a: Args) -> Args:
     u = _unit(a)
-    if sh("systemctl", "cat", u).code != 0:
-        raise Refused(f"службы {u} нет в системе")
+    try:
+        code = sh("systemctl", "cat", u, timeout=10).code
+    except OSError:
+        code = 127
+    if code:
+        raise Refused(f"службы {u} нет в системе" if code == 1 else f"не удалось проверить службу {u}")
     return {"unit": u}
 
 
@@ -511,14 +516,22 @@ SPEAKER = "@DEFAULT_AUDIO_SINK@"
 
 
 def _speaker(*args):
-    return sh(str(LIB / "as-person"), "wpctl", *args, errors=False, timeout=15)
+    prefix = (str(LIB / "as-person"),) if os.geteuid() == 0 else ()
+    return sh(*prefix, "wpctl", *args, errors=False, timeout=3, max_bytes=DIAGNOSTIC_LIMIT)
 
 
-def volume() -> tuple[float, bool] | None:
+def volume(*, diagnose=False) -> tuple[float, bool] | None:
     """Громкость человека за компьютером и выключен ли звук. None: спросить не у кого или играть не на чем."""
     got = _speaker("get-volume", SPEAKER)
-    said = re.search(r"Volume:\s*(\d+)[.,](\d+)", got.out)              # в русском сеансе дробь через запятую
-    return (float(f"{said[1]}.{said[2]}"), "[MUTED]" in got.out) if got.ok and said else None
+    out = diagnostic_output(got, codes=(0, 3)) if diagnose else got.out.strip() if got.ok else ""
+    return parse_volume(out, diagnose=diagnose)
+
+
+def parse_volume(out: str, *, diagnose=False) -> tuple[float, bool] | None:
+    said = re.fullmatch(r"Volume:\s*(\d+[.,]\d+)(?: (\[MUTED\]))?", out)
+    if diagnose and out and not said:
+        raise Unclear
+    return (float(said[1].replace(",", ".")), bool(said[2])) if said else None
 
 
 def _sound_on(_: Args) -> Result:
@@ -556,10 +569,11 @@ def check_enable(a):
 
 
 def _started(unit):
-    if not _runs(unit) or unit != "NetworkManager.service":
-        return _runs(unit)
+    running = _runs(unit)
+    if not running or unit != "NetworkManager.service":
+        return running
     for _ in range(20):                        # Wi-Fi и роутер отвечают не сразу
-        if sh("ip", "route", "show", "default").out.strip():
+        if has_route(sh, allow_gateway_name=True):
             return True
         time.sleep(1)
     return False
@@ -762,7 +776,10 @@ def _codex(a: Args) -> Result:
 # ---------- правда ли сделано ----------
 
 def _runs(unit: str) -> bool:
-    out = sh("systemctl", "show", unit, "-p", "ActiveState,Result,Type,TriggeredBy").out
+    result = sh("systemctl", "show", unit, "-p", "ActiveState,Result,Type,TriggeredBy", errors=False)
+    if not result.ok:
+        return False
+    out = result.out
     has = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     if has.get("ActiveState") == "active":
         return True
