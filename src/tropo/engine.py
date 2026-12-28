@@ -284,6 +284,19 @@ def _revert_once(cid: int, pre: int, post: int, units: dict[str, bool], *, power
     return text
 
 
+def _undo_steps(row: journal.Row) -> list[Step]:
+    steps = actions.saved(row) or [("", {})]
+    if not actions.unfamiliar(steps):
+        return steps
+    cid = row["id"]
+    # _revert достаточно пары снимков и units. Домашняя папка и открытая операция требуют отдельного возврата.
+    if (row["status"] == "started" or not row["post"] or row["note"] == session.LATER or actions.stays(steps)
+            or look.has_session_data(cid)):
+        raise TropoError(f"Это {actions.OTHER}. Для отмены обнови Tropo. Вернуть системные файлы можно командой "
+                         f"sudo tropo rollback {row['pre']}. Настройки домашней папки она не вернёт.")
+    return steps
+
+
 @alone()
 def undo(cid: int | None) -> str:
     """Отменить изменение агента. Перед отменой тоже делаем снимок.
@@ -297,10 +310,10 @@ def undo(cid: int | None) -> str:
         raise TropoError(f"Изменение {row['id']}: {journal.STATUS[row['status']]}, отменять нечего.")
     if row["pre"] is None:
         raise TropoError(f"У изменения {row['id']} нет снимка.")
+    steps = _undo_steps(row)
     _not_entangled(row)
     before = snap.single(f"before undo {row['id']}")
     mark = upgrade.begin(row["id"])             # питание пропадёт посреди отмены: доделаем при загрузке
-    steps = json.loads(row["steps"])
     if any(n in BIG for n, _ in steps):
         with suppress(OSError):
             snap.way_back(before)
@@ -311,7 +324,7 @@ def undo(cid: int | None) -> str:
         snap.forget_way()
         raise
     snap.forget_way()
-    lost = _look_back(row["id"])
+    lost = "" if actions.unfamiliar(steps) else _look_back(row["id"])
     note = row["note"] if row["note"] != session.LATER else ""
     # После изменения уже перезагружались: служба сеанса работает по нему, и прежние настройки прочтёт только при загрузке.
     if row["at"] < session.booted() and any(
@@ -321,7 +334,7 @@ def undo(cid: int | None) -> str:
     journal.finish(row["id"], "undone", note=note)
     journal.tweak_undone(row["id"])
     mark.unlink(missing_ok=True)
-    return "; ".join(describe(n, a) for n, a in steps) + lost
+    return "; ".join(actions.saved_description(n, a) for n, a in steps) + lost
 
 
 def _look_back(cid: int) -> str:
@@ -379,7 +392,7 @@ def accept(cid: int) -> Outcome:
         raise TropoError(f"Изменение {cid} уже не ждёт ответа: {journal.STATUS[row['status']]}.")
     try:
         author = row["by"] + "/yes" if row["by"].startswith("crew/") else "человек"
-        done = apply([(n, a) for n, a in json.loads(row["steps"])], row["goal"], row["why"], author)
+        done = apply(actions.saved(row, execute=True), row["goal"], row["why"], author)
     except Refused as e:
         raise TropoError(f"Предложение {cid} устарело: {e}") from e
     journal.finish(cid, "accepted", note=f"выполнено как изменение {done.id}")
@@ -394,22 +407,24 @@ def recover(cid: int) -> bool:
     if row["status"] in ("done", "undone"):
         return True
     if row["status"] == "reverted":
+        actions.saved(row, execute=True)
         return False
     if row["status"] != "started" or row["pre"] is None:
         raise TropoError(f"Нельзя повторить изменение {cid}.")
+    steps = _undo_steps(row)
     if not row["post"] and journal.done_after(cid):
         raise TropoError(f"После сбоя изменения {cid} систему уже меняли. Нужна проверка человека.")
     try:
         post = row["post"] or snap.post(row["pre"], f"interrupted {cid}")
     except TropoError:
-        if not any(n == "update_system" for n, _ in json.loads(row["steps"])):
+        if not any(n == "update_system" for n, _ in steps):
             raise
         post = 0  # Даже если место кончилось, нужно вернуть базу вместе с пакетами.
     journal.finish(cid, "started", post)
-    _revert_once(cid, row["pre"], post, json.loads(row["units"]), power=_power_snapshot(cid, json.loads(row["steps"])))
+    _revert_once(cid, row["pre"], post, json.loads(row["units"]), power=_power_snapshot(cid, steps))
     snap.forget_way()
     note = _look_back(cid)
-    journal.finish(cid, "reverted", post, CUT + note if _power_snapshot(cid, json.loads(row["steps"])) else CUT)
+    journal.finish(cid, "reverted", post, CUT + note if _power_snapshot(cid, steps) else CUT)
     return False
 
 
@@ -421,7 +436,7 @@ def recover_boot() -> None:
     Только при загрузке: позже в промежуток между снимками попало бы и то, что человек сделал сам.
     """
     for row in journal.recent(1, "started"):
-        steps = [n for n, _ in json.loads(row["steps"])]
+        steps = [n for n, _ in actions.saved(row)]
         if row["pre"] is not None and "codex" not in steps and not journal.done_after(row["id"]):
             upgrade.idle(clean=True)
             recover(row["id"])
@@ -441,9 +456,10 @@ def come_back(num: int) -> None:
     mark = upgrade.mark("unfinished")
     row = next((r for r in journal.recent(1, "started") if r["pre"] == num and not journal.done_after(r["id"])), None)
     if row or (mark.exists() and mark.read_text().strip().isdigit()):
+        steps = actions.saved(row) if row else []      # снимок человек уже выбрал сам: возвращаем и незнакомый шаг
         snap.rollback(num)
         if row:
-            if _power_snapshot(row["id"], json.loads(row["steps"])):
+            if _power_snapshot(row["id"], steps):
                 look.power_remember_system_revert(row["id"])
             else:
                 journal.finish(row["id"], "reverted", note=CUT)
@@ -457,12 +473,12 @@ def come_back(num: int) -> None:
 def recover_self() -> bool:
     """После обрыва вернуть Arch или Тропо до любых следующих изменений."""
     for row in journal.recent(1, "started"):
-        steps = json.loads(row["steps"])
+        steps = actions.saved(row)
         if any(n == "update_system" for n, _ in steps):
             upgrade.idle(clean=True)
             recover(row["id"])
             return True
-        if steps == [["update_self", {}]]:
+        if steps == [("update_self", {})]:
             recover(row["id"])
             return True
     return False

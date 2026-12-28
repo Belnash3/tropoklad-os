@@ -75,7 +75,7 @@ class Reader(unittest.TestCase):
 
         self.enterContext(patch.object(Path, 'lstat', lstat))
         self.auth = self.enterContext(patch.object(f, '_auth',
-                                                 side_effect=lambda n: f.POLKIT_AUTH if n == 'polkit-1' else f.SYSTEM_AUTH))
+                                                 side_effect=lambda n: f.SERVICE_AUTH if n == 'polkit-1' else f.SYSTEM_AUTH))
         self.read = self.enterContext(patch.object(f, '_read', side_effect=lambda p: 'alice:x:1000:1000::/home/alice:/bin/bash\n'
                                                  if p == f.PASSWD else '# deny=3\n'))
         self.run = self.enterContext(patch.object(f.subprocess, 'run',

@@ -1,0 +1,40 @@
+NetworkManager|policy: auto-activating connection '«Кабинет (5): Юг»'
+NetworkManager|device (wlan1): Activation: (wifi) AP '«Дом: Коли 5G»' requires no security
+NetworkManager|device (wlan1): Activation: (wifi) connection "«Площадь №7»" has security, but secrets are required.
+NetworkManager|device (wlan1): Activation: (wifi) asking for new secrets
+NetworkManager|device (wlan1): Activation: failed for connection "«error wifi»"
+NetworkManager|device (wlan1): state change: config -> need-auth (reason 'supplicant-disconnect')
+NetworkManager|device (wlan0): Activation: starting connection '«Мой VPN»'
+NetworkManager|device (wlan0): supplicant interface state: associating -> completed
+NetworkManager|device (wlan0): Activation: successful, device activated.
+NetworkManager|device (wlan0): DHCPv4 request timed out
+NetworkManager|device (wlan0): Activation: (wifi) access point '«Сад 'Уют' (2)»' has security, and secrets exist.
+NetworkManager|device (wlan0): state change: ip-config -> failed (reason 'ip-config-unavailable')
+NetworkManager|dns-mgr: «Личный профиль» removed from DNS configuration
+NetworkManager|device (wlan1): Activation: (wifi) association took too long, failing activation
+wpa_supplicant|wlan1: Trying to associate with «AA:BB:CC:11:22:33» (SSID='«Сад 'Уют' (2)»' freq=2437 MHz)
+wpa_supplicant|wlan1: CTRL-EVENT-ASSOC-REJECT bssid=«AA:BB:CC:11:22:33» status_code=17
+wpa_supplicant|wlan0: Trying to associate with SSID '«Радио: 101»'
+wpa_supplicant|wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=2 ssid="«Студия "А"»" auth_failures=2 reason=WRONG_KEY
+wpa_supplicant|wlan0: WPA: 4-Way Handshake failed - pre-shared key may be incorrect
+wpa_supplicant|wlan0: CTRL-EVENT-DISCONNECTED bssid=«0A:01:DE:AD:BE:EF» reason=15
+wpa_supplicant|wlan1: CTRL-EVENT-BEACON-LOSS
+wpa_supplicant|wlan1: CTRL-EVENT-NETWORK-NOT-FOUND
+wpa_supplicant|wlan1: CTRL-EVENT-CONNECTED - Connection to «AA:BB:CC:11:22:33» completed [id=4 id_str=]
+wpa_supplicant|wlan0: SME: Trying to authenticate (SSID='«Кухня\nЭтаж»' freq=5220 MHz)
+wpa_supplicant|wlan0: CTRL-EVENT-SSID-REENABLED id=4 ssid="«Проезд (восток)»"
+wpa_supplicant|wlan1: Authentication with «AA:BB:CC:11:22:33» timed out.
+iwd|wlan1: SSID: '«Дача (гости): 5G»' not found
+iwd|wlan1: no BSS for «Кабинет (5): Юг»
+iwd|event: connect-info, ssid=«Рынок 2», bss=«D2:FC:10:20:30:40», signal=-76
+iwd|event: state, old: connecting, new: disconnected
+iwd|event: connect-failed, reason: 23
+iwd|wlan0: hidden SSID: ""
+iwd|wlan0: ssid=«Тест: 5 (вход)» freq=2412
+iwd|wlan1: wifi scan error: Operation already in progress
+iwd|wlan1: SSID: «Студия "А"»
+iwd|event: disconnect-info, reason: 2, from_ap: true
+iwd|wlan0: scanning for «Кухня\nЭтаж» failed
+iwd|wlan0: connection to «D2:FC:10:20:30:40» failed
+iwd|wlan0: event: roam-scan-triggered, signal: -82
+iwd|wlan0: No BSS candidates available

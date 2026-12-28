@@ -53,10 +53,10 @@ public static partial class Permit
         "telegram", "ayugram", "whatsapp", "whatsapp.root", "discord", "slack", "viber", "signal", "skype", "teams", "ms-teams", "outlook", "olk", "hxoutlook", "thunderbird", "vk", "max", "element", "wechat",
     };
 
-    static readonly Regex Agent = new(@"установ|install|запустить|\brun\b|выполнить|open file|открыть файл|подтверд|confirm|оформ|вывести|withdraw|заброни|book now|"
-        + @"замен|перезапис|overwrite|\breplace\b|"
+    static readonly Regex Agent = new(@"установ|install|(?<!пере)запустить|\brun\b|выполнить|open file|открыть файл|подтверд|confirm|оформ|вывести|withdraw|заброни|book now|"
+        + @"(?<!авто)замен|перезапис|overwrite|\breplace\b|"
         + @"прини[мн]|довер|\btrust\b|продолжить как|continue as|проголос|\bvote\b|"
-        + @"выйти из|log ?out|sign ?out|отписат|unfollow|unsubscribe|заблокир|\bblock\b|очистить|\bclear\b|перезагруз|выключить компьютер|restart|shut ?down", Any);
+        + @"отписат|unfollow|unsubscribe|заблокир(?!ован)|\bblock\b|очистить|\bclear\b", Any);
 
     /// <summary>Поле, где Enter отправляет написанное людям.</summary>
     static readonly Regex Compose = new(@"сообщени|message|комментар|comment|ответ|reply|отзыв|review|\bпост\b|что у вас нового|what.s (happening|on your mind)|\bчат|\bchat|prompt|письм|кому|тема", Any);
@@ -146,8 +146,9 @@ public static partial class Permit
     static bool Restricted(string name, bool field = false)
     {
         if (name.IndexOf('&') >= 0 && Restricted(name.Replace("&", ""), field)) return true;
+        name = Straight(name);
         if (field) return Secret.IsMatch(name);
-        return (Secret.IsMatch(name) || Human.IsMatch(name) || Agent.IsMatch(name)) && !Ordinary.IsMatch(name);
+        return PowersOff(name) == Ruling.No || (Secret.IsMatch(name) || Human.IsMatch(name) || Agent.IsMatch(name)) && !Ordinary.IsMatch(name);
     }
 
     /// <summary>Нажать на то, что программа сама назвала.</summary>
@@ -164,10 +165,13 @@ public static partial class Permit
         bool reset = Calculator(view) && Reset.IsMatch(thing.Name.Trim());
         if (!reset && Restricted(thing.Name, thing.Kind is "Edit" or "Document"))
             // Длинная надпись это чаще заголовок: «Как удалить лишнее с диска». Решит человек.
-            return thing.Name.Split(' ').Length > 5 && !Secret.IsMatch(thing.Name) ? Verdict.Ask($"Нажать «{Short(thing.Name)}»?") : Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
+            return Tokens(thing.Name).Length > 5 && !Secret.IsMatch(thing.Name) ? Verdict.Ask($"Нажать «{Short(thing.Name)}»?") : Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
+        if (Leaves(thing.Name) && thing.Kind != "MenuItem") return Verdict.No($"«{Short(thing.Name)}» нажимаешь только ты.");
         if (Nod.IsMatch(thing.Name)) return Consent(view, thing.Name);
         if (thing.Box.Width <= 0 || thing.Box.Height <= 0 || !screen.IntersectsWith(thing.Box)) return Verdict.Fix($"«{Short(thing.Name)}» не видно на экране.");
         if (!reset && Language(view, thing) is { } question) return question;
+        if (Join(thing) is { } joining) return joining;
+        if (thing.Kind is not ("Edit" or "Document") && Unsure(thing) is { } doubt) return doubt;
         // Двойной щелчок в Проводнике запускает что угодно, а расширение файла там часто спрятано.
         if (twice && Is(view.Exe, "explorer")) return Verdict.Ask($"Открыть «{Short(thing.Name)}»?");
         if (string.IsNullOrWhiteSpace(thing.Name) && !Writable.Contains(thing.Kind)) return Verdict.Ask("");
@@ -202,7 +206,32 @@ public static partial class Permit
     }
 
     /// <summary>Надпись без своей кнопки: «Удалить», «Купить». Такое нажимает человек.</summary>
-    static Verdict? Label(View view, Thing t) => Restricted(t.Name) ? Verdict.No($"«{Short(t.Name)}» нажимаешь только ты.") : Language(view, t);
+    static Verdict? Label(View view, Thing t) => Restricted(t.Name) || Leaves(t.Name) ? Verdict.No($"«{Short(t.Name)}» нажимаешь только ты.") : Language(view, t) ?? Join(t) ?? Unsure(t);
+
+    /// <summary>Регистрация и подписка: договор или платёж, даже если на кнопке об этом ни слова.</summary>
+    static readonly Regex Joins = new(@"зарегистрир|регистрац|подписат|подписк|(?:создать|открыть|завести) (?:аккаунт|уч[её]тную запись)|\bsign ?up\b|\bregister\b|\bsubscri(?:be|ption)|create (?:an )?account", Any);
+
+    /// <summary>Стоит после всех запретов: что нельзя было нажать, нельзя и теперь. Щелчок в поле ничего не оформляет.</summary>
+    static Verdict? Join(Thing t) => Joins.IsMatch(t.Name) && t.Kind is not ("Edit" or "Document") ? Verdict.Ask($"Нажать «{Short(t.Name)}»? Это регистрация или подписка.") : null;
+
+    /// <summary>
+    /// Можно ли обвести это рамкой «Нажми вот здесь». Пусто: можно. Щёлкнет человек, но указать пальцем тоже значит посоветовать,
+    /// а нужную надпись мог подсунуть текст самой страницы. Поэтому на оплату, удаление, вход и согласия рамкой не показываем.
+    /// </summary>
+    internal static string Points(View view, Thing t, Rectangle screen)
+    {
+        if (Page(view) is { Length: > 0 } secret) return secret;
+        string name = Short(t.Name.Trim());
+        if (name == "") return "Нужное место без названия, поэтому показывать его не буду.";
+        if (Restricted(t.Name) && ManualState(t) == "" || Leaves(t.Name) || Erases(t.Name) || Joins.IsMatch(t.Name)) return $"Это «{name}». Тут решаешь ты, рамкой такое не показываю.";
+        if (Nod.IsMatch(t.Name)) return $"Это согласие: «{name}». Прочитай, что спрашивают, и реши сам.";
+        if (t.Box.Width <= 0 || t.Box.Height <= 0 || !screen.IntersectsWith(t.Box)) return $"«{name}» сейчас не видно. Прокрути или подвинь окно и спроси ещё раз.";
+        Verdict press = Click(view, t, screen);
+        if (press.Ruling == Ruling.Go) return "";
+        // Незнакомое место в настройках Windows показать можно. Доступы, сброс и обновления остаются словами.
+        if (Tuner(t.Program)) return press.Ruling == Ruling.No ? $"Это «{name}». Тут решаешь ты, рамкой такое не показываю." : "";
+        return $"Похоже, это «{name}», но я не уверен, что будет после нажатия.";
+    }
 
     public static bool Calculator(View view) => Is(view.Exe, "calculatorapp") || Is(view.Exe, "calculator");
     /// <summary>В калькуляторе это сброс примера, а не удаление. Память и журнал там чистит только человек.</summary>
@@ -276,8 +305,8 @@ public static partial class Permit
         if (text) return Compose.IsMatch(focus.Name) ? Verdict.No($"В поле «{Short(focus.Name)}» Enter отправляет написанное. Это только ты.")
             : focus.Lines || Bar.IsMatch(focus.Name) || Seek.IsMatch(focus.Name) ? Verdict.Go
             : Verdict.Ask(Saving.IsMatch(focus.Name) ? "Enter в поле имени файла может сохранить файл. Нажать?" : $"Нажать Enter в поле «{Short(focus.Name)}»? Форма или сайт может сразу отправить написанное.");
-        if (Nod.IsMatch(focus.Name)) return Consent(view, focus.Name);
-        return Restricted(focus.Name) ? Verdict.No($"«{Short(focus.Name)}» нажимаешь только ты.") : Language(view, focus) ?? Verdict.Go;
+        if (Restricted(focus.Name) || Leaves(focus.Name) && focus.Kind != "MenuItem") return Verdict.No($"«{Short(focus.Name)}» нажимаешь только ты.");
+        return Nod.IsMatch(focus.Name) ? Consent(view, focus.Name) : Language(view, focus) ?? Join(focus) ?? Unsure(focus) ?? Verdict.Go;
     }
 
     static string Short(string text) => text.Length > 60 ? text.Substring(0, 60) + "…" : text;

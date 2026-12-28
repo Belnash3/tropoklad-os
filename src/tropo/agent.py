@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import actions, codex, engine, health, journal, known, model, pantry, session
+from . import actions, codex, diagnostics, engine, health, journal, known, model, pantry, session
 from .actions import ALL, Hidden, Refused, describe, stays
 from .base import TropoError, load_config, sh
 
@@ -330,6 +330,9 @@ def _step(action: str, args: dict[str, str], why: str, report: Report, screen: S
             view = actions.check_view(args)
             screen.say(f"  смотрю: {view['command']}")
             return actions.view(view).out
+        except diagnostics.Confirm as error:
+            if screen.ask is None:
+                return f"Refused: {error}"
         except Refused as e:
             if view or isinstance(e, Hidden):
                 return f"Refused: {e}"
@@ -448,14 +451,15 @@ def undo_last(goal: str, screen: Screen) -> Report:
     """«Отмени» словами: то же, что кнопка у последнего шага. Какой это шаг, говорим до отмены."""
     try:
         row = journal.get()
-        title = "; ".join(describe(n, a, tech=False) for n, a in json.loads(row["steps"]))
+        steps = actions.saved(row)
+        title = "; ".join(actions.saved_description(n, a, tech=False) for n, a in steps)
         if screen.ask is None:
             return Report(goal, f"Последний шаг: {title}. Отменить его: sudo tropo undo {row['id']}", answered=True)
         if not screen.ask(f"Отменить последний шаг: {title}?"):
             return Report(goal, "Ничего не менял. Другой шаг отменяется в окне «Тропо»: "
                                 "открой его на тропе и нажми «Отменить этот шаг».", answered=True)
         text = engine.undo(row["id"])
-        if any(n == "power_behavior" for n, _ in json.loads(row["steps"])):
+        if any(n == "power_behavior" for n, _ in steps):
             title = text
     except (TropoError, OSError) as error:
         return Report(goal, str(error), answered=True)

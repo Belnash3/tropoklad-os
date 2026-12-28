@@ -1,7 +1,6 @@
 """Бригадир. План закрыт, в общую сводку попадают только проверенные действия."""
 
 import fcntl
-import json
 import os
 import re
 import secrets
@@ -11,7 +10,19 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import agent, engine, health, journal, known, model, pantry, post, session
-from .actions import Refused, describe, proven, service, service_names, stays, steam_plan, steam_result, without_names
+from .actions import (
+    Refused,
+    proven,
+    saved,
+    saved_description,
+    service,
+    service_names,
+    stays,
+    steam_plan,
+    steam_result,
+    unfamiliar,
+    without_names,
+)
 from .base import LIB, TropoError, load_config, sh, wake_crew
 
 ALLOWED = {
@@ -200,12 +211,14 @@ def _result(task, plan, after):
             if status == "refused":
                 facts.append("отказано, действие запрещено")
             elif status in ("done", "offered"):
-                steps = json.loads(row["steps"])
-                if not steps or not _allowed(role, steps):
+                steps = saved(row)
+                if not steps or not _allowed(role, [s for s in steps if s[0]]):
                     facts.append("не вышло подтвердить действие")
                     continue
-                action = ", ".join(describe(n, a, tech=False) for n, a in steps)
-                if status == "offered":
+                action = ", ".join(saved_description(n, a, tech=False) for n, a in steps)
+                if unfamiliar(steps):
+                    facts.append(f"не вышло подтвердить: {action}")
+                elif status == "offered":
                     facts.append(f"ждёт решения: {action} (tropo yes {cid})")
                 elif row["pre"] is not None and row["post"] is not None:
                     failed = [f"службу {known}" if (known := service(a["unit"])) else a["unit"]
@@ -585,8 +598,8 @@ def _details(task, folder, letter, account):
             status = row["status"]
             if status == "accepted":
                 continue
-            steps = json.loads(row["steps"])
-            title = ", ".join(describe(n, a, tech=False) for n, a in steps)
+            steps = saved(row)
+            title = ", ".join(saved_description(n, a, tech=False) for n, a in steps)
             units = service_names(steps)
             tech = " · ".join(filter(None, [", ".join(units), stays(steps)]))
             if status == "offered":
@@ -598,7 +611,7 @@ def _details(task, folder, letter, account):
                 if plan.get("diagnosis"):
                     lines[0] = without_names(lines[0], units)
                 actions.append(dict(id=row["id"], title=title, tech=tech, offer=status == "offered",
-                                    real=row["id"] not in plan.get("false", [])))
+                                    real=not unfamiliar(steps) and row["id"] not in plan.get("false", [])))
             else:
                 lines.append(f"{journal.STATUS[status]} {title}".strip())
                 failed |= status in ("refused", "reverted", "started")

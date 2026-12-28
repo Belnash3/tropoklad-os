@@ -26,6 +26,8 @@ sealed class Pane
     public Rectangle Box;
     /// <summary>Прозрачная накладка вроде счётчика кадров: щелчки проходят насквозь.</summary>
     public bool Through;
+    /// <summary>Поверх всех окон: плеер в уголке, закреплённая заметка.</summary>
+    public bool Top;
 
     /// <summary>Имя программы без пути: «chrome».</summary>
     public string Program => Path.GetFileNameWithoutExtension(Exe).ToLowerInvariant();
@@ -73,7 +75,7 @@ static class Win
         GetWindowThreadProcessId(window, out int frame);
         int process = frame;
         if (inner != window) GetWindowThreadProcessId(inner, out process);
-        return new Pane { Handle = window, FrameProcess = frame, Process = process, Exe = Owner(process), Through = (GetWindowLong(window, -20) & 0x20) != 0, Kind = kind.ToString(), Title = title.ToString(), Box = Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) };
+        return new Pane { Handle = window, FrameProcess = frame, Process = process, Exe = Owner(process), Through = (GetWindowLong(window, -20) & 0x20) != 0, Top = (GetWindowLong(window, -20) & 8) != 0, Kind = kind.ToString(), Title = title.ToString(), Box = Rectangle.FromLTRB(box.Left, box.Top, box.Right, box.Bottom) };
     }
 
     /// <summary>Окно рисует само себя. Не умеет или масштаб у него свой: null.</summary>

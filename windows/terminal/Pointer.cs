@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -83,12 +85,14 @@ sealed class Pointer : IDisposable
     static Color Mint => SystemInformation.HighContrast ? SystemColors.WindowText : ArrowInk;
     static Color Background => SystemInformation.HighContrast ? SystemColors.Window : Dark;
 
-    readonly Layer _frame = new(), _label = new(), _arrow = new();
+    readonly Layer _frame = new(), _label = new();
+    readonly Layer? _arrow;
     string _text = "";
     float _scale;
 
-    public Pointer(Point at)
+    public Pointer(Point at, bool hand = true)
     {
+        if (hand) _arrow = new Layer();
         At = at;
         Place(at);
     }
@@ -114,10 +118,10 @@ sealed class Pointer : IDisposable
         if (scale != _scale)
         {
             _scale = scale;
-            Arrow(0);
+            if (_arrow != null) Arrow(0);
             if (_text != "") Label();
         }
-        _arrow.Move(Tip());
+        _arrow?.Move(Tip());
         if (_text != "") PutLabel(null);
     }
 
@@ -127,43 +131,94 @@ sealed class Pointer : IDisposable
     /// <summary>На время снимка: для человека всё остаётся на месте, а в снимок не попадает.</summary>
     public void Secret(bool on)
     {
-        foreach (Layer layer in new[] { _frame, _label, _arrow }) Layer.Secret(layer.Handle, on);
+        Layer.Secret(_frame.Handle, on);
+        Layer.Secret(_label.Handle, on);
+        if (_arrow != null) Layer.Secret(_arrow.Handle, on);
     }
 
     /// <summary>Нажатие: кольцо вокруг острия. Доля от 0 до 1, ноль убирает кольцо.</summary>
     public void Ring(double part) => Arrow(part);
 
-    public void Outline(Rectangle box, byte alpha)
+    /// <param name="busy">Что подпись не должна закрыть: соседние кнопки и надписи.</param>
+    public void Outline(Rectangle box, byte alpha, IReadOnlyList<Rectangle>? busy = null)
     {
-        int edge = (int)(10 * _scale);
-        Rectangle around = Rectangle.Inflate(box, edge, edge);
-        using var picture = new Bitmap(around.Width, around.Height, PixelFormat.Format32bppPArgb);
-        using (Graphics canvas = Graphics.FromImage(picture))
-        {
-            canvas.SmoothingMode = SmoothingMode.AntiAlias;
-            float line = 3 * _scale;
-            using GraphicsPath glow = Round(new RectangleF(line, line, around.Width - 2 * line, around.Height - 2 * line), 9 * _scale);
-            using var soft = new Pen(Color.FromArgb(90, Mint), 2 * line);
-            using var sharp = new Pen(Mint, line);
-            canvas.DrawPath(soft, glow);
-            canvas.DrawPath(sharp, glow);
-        }
+        using Bitmap picture = Frame(box, _scale, busy, out Rectangle around);
         _frame.Draw(picture, around.Location, alpha);
-        _arrow.Move(Tip());
-        PutLabel(around);
+        _arrow?.Move(Tip());
+        PutLabel(around, busy);
+    }
+
+    /// <summary>
+    /// Рамка со свечением. Сосед ближе, чем ей нужно: с этой стороны она прижимается к кнопке, без свечения, но не тоньше двух точек.
+    /// Соседа вплотную не закрываем и тогда: линия ложится на край самой кнопки.
+    /// </summary>
+    internal static Bitmap Frame(Rectangle box, float scale, IReadOnlyList<Rectangle>? busy, out Rectangle around)
+    {
+        int edge = (int)(10 * scale);
+        int[] room = { edge, edge, edge, edge };   // слева, сверху, справа, снизу
+        foreach (Rectangle near in busy ?? Array.Empty<Rectangle>())
+        {
+            int[] gaps = { box.Left - near.Right, box.Top - near.Bottom, near.Left - box.Right, near.Top - box.Bottom };
+            int side = Array.IndexOf(gaps, gaps.Max());
+            // Меньше нуля со всех сторон: это надпись внутри самой кнопки.
+            if (gaps[side] >= 0) room[side] = Math.Min(room[side], gaps[side]);
+        }
+        around = Rectangle.FromLTRB(box.Left - room[0], box.Top - room[1], box.Right + room[2], box.Bottom + room[3]);
+
+        // Для каждой стороны: где линия начинается и кончается, считая от края кнопки.
+        (float In, float Out) Line(int side)
+        {
+            if (room[side] == edge) return (5.5f * scale, 8.5f * scale);
+            int thick = Math.Max(2, Math.Min((int)(3 * scale), room[side] - 2)), start = room[side] >= 2 ? (room[side] - thick) / 2 : room[side] - 2;
+            return (start, start + thick);
+        }
+        (float In, float Out) Glow(int side) => room[side] == edge ? (4 * scale, 10 * scale) : Line(side);
+
+        var picture = new Bitmap(around.Width, around.Height, PixelFormat.Format32bppPArgb);
+        using Graphics canvas = Graphics.FromImage(picture);
+        canvas.SmoothingMode = SmoothingMode.AntiAlias;
+        canvas.PixelOffsetMode = PixelOffsetMode.Half;
+        canvas.TranslateTransform(room[0], room[1]);
+        void Ring(Func<int, (float In, float Out)> at, Color color)
+        {
+            using var ring = new GraphicsPath();
+            void Loop(Func<int, float> far, float more)
+            {
+                RectangleF place = RectangleF.FromLTRB(-far(0), -far(1), box.Width + far(2), box.Height + far(3));
+                ring.StartFigure();
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    // Чем ближе линия к кнопке, тем острее угол: иначе скругление ляжет на саму кнопку.
+                    (float In, float Out) one = at(corner), two = at((corner + 1) % 4);
+                    float thick = Math.Min(one.Out - one.In, two.Out - two.In);
+                    float round = Math.Max(1, Math.Min(9 * scale - thick / 2, 3.4f * Math.Min(one.In, two.In))) + more * thick;
+                    float d = Math.Min(2 * round, Math.Min(place.Width, place.Height));
+                    ring.AddArc(corner is 0 or 3 ? place.Left : place.Right - d, corner < 2 ? place.Top : place.Bottom - d, d, d, 180 + 90 * corner, 90);
+                }
+                ring.CloseFigure();
+            }
+            Loop(s => at(s).Out, 1);
+            Loop(s => at(s).In, 0);   // общая часть двух фигур остаётся пустой
+            using var fill = new SolidBrush(color);
+            canvas.FillPath(fill, ring);
+        }
+        Ring(Glow, Color.FromArgb(90, Mint));
+        Ring(Line, Mint);
+        return picture;
     }
 
     public void Dispose()
     {
         _frame.Dispose();
         _label.Dispose();
-        _arrow.Dispose();
+        _arrow?.Dispose();
     }
 
     Point Tip() => new(At.X - (int)(20 * _scale), At.Y - (int)(20 * _scale));
 
     void Arrow(double ring)
     {
+        if (_arrow == null) return;
         int side = (int)(56 * _scale);
         using var picture = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
         using (Graphics canvas = Graphics.FromImage(picture))
@@ -212,10 +267,15 @@ sealed class Pointer : IDisposable
     }
 
     /// <summary>Подпись стоит под курсором или под рамкой, а у края экрана переходит на другую сторону.</summary>
-    void PutLabel(Rectangle? around)
+    void PutLabel(Rectangle? around, IReadOnlyList<Rectangle>? busy = null)
     {
         Rectangle area = System.Windows.Forms.Screen.FromPoint(At).WorkingArea;
         Size size = _label.Size;
+        if (around is { } target && busy != null && Free(target, size, area, (int)(6 * _scale), busy) is { } free)
+        {
+            _label.Move(free);
+            return;
+        }
         int gap = (int)(6 * _scale), x = around?.Left ?? At.X + (int)(18 * _scale), y = around?.Bottom + gap ?? At.Y + (int)(34 * _scale);
         if (y + size.Height > area.Bottom) y = (around?.Top ?? At.Y - gap) - gap - size.Height;
         x = Math.Max(area.Left + gap, Math.Min(x, area.Right - size.Width - gap));
@@ -224,6 +284,34 @@ sealed class Pointer : IDisposable
         if (around is { } box && y < box.Bottom && y + size.Height > box.Top) y = Math.Min(box.Bottom, area.Bottom) - size.Height - 4 * gap;
         _label.Move(new Point(x, Math.Max(area.Top + gap, y)));
     }
+
+    /// <summary>Место для подписи рядом с рамкой, где она никого не закрывает: снизу, сверху, сбоку, потом чуть дальше. Нет такого: null.</summary>
+    internal static Point? Free(Rectangle around, Size label, Rectangle area, int gap, IReadOnlyList<Rectangle> busy)
+    {
+        int below = around.Bottom + gap, above = around.Top - gap - label.Height, right = around.Right - label.Width, middle = around.Top + (around.Height - label.Height) / 2;
+        foreach (Point at in new Point[] { new(around.Left, below), new(right, below), new(around.Left, above), new(right, above), new(around.Right + gap, middle), new(around.Left - gap - label.Width, middle) })
+        {
+            var place = new Rectangle(at, label);
+            if (area.Contains(place) && !busy.Any(b => b.IntersectsWith(place))) return at;
+        }
+
+        // Вплотную тесно: отходим за ближайших соседей, но так, чтобы подпись ещё читалась вместе с рамкой.
+        int reach = 20 * gap;
+        List<Rectangle> near = busy.Where(b => Away(around, b) <= reach + label.Height).OrderBy(b => Away(around, b)).Take(60).ToList();
+        int[] across = near.SelectMany(b => new[] { b.Right + gap, b.Left - gap - label.Width }).Concat(new[] { around.Left, right, around.Right + gap, around.Left - gap - label.Width }).Distinct().ToArray();
+        int[] down = near.SelectMany(b => new[] { b.Bottom + gap, b.Top - gap - label.Height }).Concat(new[] { below, above, middle }).Distinct().ToArray();
+        return (from x in across
+                from y in down
+                let place = new Rectangle(new Point(x, y), label)
+                let away = Away(around, place)
+                where away > 0 && away <= reach && area.Contains(place) && !busy.Any(b => b.IntersectsWith(place))
+                orderby away, Math.Abs(x - around.Left)
+                select (Point?)place.Location).FirstOrDefault();
+    }
+
+    /// <summary>Просвет между двумя местами. Ноль: касаются или перекрываются.</summary>
+    static int Away(Rectangle one, Rectangle two) =>
+        Math.Max(0, Math.Max(two.Left - one.Right, one.Left - two.Right)) + Math.Max(0, Math.Max(two.Top - one.Bottom, one.Top - two.Bottom));
 
     static GraphicsPath Round(RectangleF box, float radius)
     {

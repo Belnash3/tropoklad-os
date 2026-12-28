@@ -1,6 +1,7 @@
 """Проверяем только решения. Текст советов не передаём оболочке и не печатаем при ошибке."""
 
 import io
+import json
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -24,6 +25,15 @@ class Advice(unittest.TestCase):
                     with self.subTest(part=part, refused=refused, number=number):
                         self.assertEqual(bool(session.command(row)), refused)
         self.assertEqual(len(seen), 160)
+
+    @patch.object(session, 'sh', return_value=base.Done(1, ''))
+    def test_sample(self, _sh):
+        rows = json.loads(Path(__file__).with_name('session_sample.json').read_text())
+        for kind, refused in (('good', False), ('bad', True)):
+            self.assertEqual(len(rows[kind]), 100)
+            for number, row in enumerate(rows[kind], 1):
+                with self.subTest(kind=kind, number=number):
+                    self.assertEqual(bool(session.command(row)), refused)
 
     @patch.object(session, 'sh', return_value=base.Done(1, ''))
     def test_found_later(self, _sh):

@@ -8,6 +8,7 @@ import shlex
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 from .base import DIAGNOSTIC_LIMIT, LIB, Refused, sh
 
@@ -347,27 +348,25 @@ def _dynamic(word):
     return '$' in word or '`' in word
 
 
-_WORDS = r"""(?:echo|printf)[ \t]++(?:"[^"$`\\]*+"|'[^']*+'|[\w ./,:+-])++"""
-_PRINTED = re.compile(rf'\A\s*+(?:{_WORDS}|\({_WORDS}\))\s*+(?:&&|;|\n)')
-
-
-def _uncertain(text):
-    """Команду не восстановили. Ищем один признак во всём совете, включая данные и определения."""
-    # Простая печать в начале совета не передаёт слова следующей команде.
-    text = _PRINTED.sub('', text)
-    # У printf обратная черта может быть и границей слова, и экранированием буквы.
+def _uncertain(text, at_reboot):
+    """Команду не восстановили. Ищем один опасный признак в том, что осталось от совета без простой печати."""
+    # В printf учитываем и разделители, и экранирование.
     if '\\' in text:
         text += ' ' + re.sub(r'\\[nrt0]', ' ', text)
     plain = text.replace('\\\n', '').translate(str.maketrans('', '', "'\"\\"))
-    for match in re.finditer(r'[\w-]+(?:\.(?:service|target|socket|scope|slice)\b)?', plain):
-        word = match[0]
+    # /etc/sddm.conf это настройка, а не запуск sddm; @reboot в расписании это время, а не команда.
+    plain = re.sub(r'(?<![\w./-])/etc/(?:[\w.-]+/)*[\w.-]+\.conf(?:\.d)?(?=/|\s|$|[;&|])', ' ', plain)
+    if at_reboot:
+        plain = re.sub(r'(?<!\S)@reboot(?=\s)', ' ', plain)
+    if re.search(r'\b(?:tel)?init\s+[0-6sS]\b', plain):
+        return 'Не могу точно сказать, что она запустит, а там есть init.'
+    for word in re.findall(r'[\w-]+(?:\.(?:service|target|socket|scope|slice)\b)?', plain):
         name = word.removesuffix('.service').removesuffix('.target')
         if (word in _DANGER or name in _DANGER or _SESSION.fullmatch(name)
                 or HOLDS.fullmatch(word if '.' in word else word + '.service')
                 or name.removeprefix('systemd-') in _POWER_WORDS):
             return f'Не могу точно сказать, что она запустит, а там есть {word[:64]}.'
-    # Одно слово init бывает и в мирных советах: starship init bash.
-    return 'Не могу точно сказать, что она запустит, а там есть init.' if re.search(r'\b(?:tel)?init\s+[0-6sS]\b', plain) else ''
+    return ''
 
 
 def _options(args, short='', long='', *, intermixed=False):
@@ -461,41 +460,23 @@ _AUTO = re.compile(r'(?:\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofi
                    r'rc\.local|profile|bash\.bashrc|profile\.d|autostart|.*\.service\.d|cron(?:tab|\..*)?|.*\.(?:service|timer))')
 
 
-def _scheduled(text, system=False):
-    schedule = r'^(@\w+\s+|(?:[\d*/,-]+\s+){5})' + (r'\S+\s+' if system else '')
-    for line in text.splitlines():
-        line = line.strip()
-        if line and not line.startswith('#'):
-            line = re.sub(schedule, '', line)
-            yield re.sub(r'^Exec\w*\s*=\s*[-+!:@]*', '', line)
-
-
 class _Limit(Exception):
     pass
 
 
 _FUNCTION = re.compile(r'(?:function\s+([\w-]+)\b(?:[ \t]*\([ \t]*\))?|([\w-]+)[ \t]*\([ \t]*\))')
 _GROUPS = {'(': ')', '{': '}', 'for': 'done', 'while': 'done', 'until': 'done', 'if': 'fi', 'case': 'esac'}
-
-
-class _Group:
-    def __init__(self, end, function, start):
-        self.end = end
-        self.function = function
-        self.start = start
-        self.pattern = end == 'esac'
-        self.parts = []
+_END = re.compile(r'[ \t]*(?:;|\n|&&|\|\|)')
 
 
 class _Script:
-    """Помним только файлы, функции и переменные совета."""
+    """Помним только файлы, папку, функции и переменные совета."""
 
     def __init__(self):
-        self.uncertain = False
-        self.functions = {}
-        self.files, self.names, self.memo = {}, {}, {}
+        self.uncertain, self.at_reboot, self.cwd = False, False, Path()
+        self.files, self.names, self.memo, self.functions = {}, {}, {}, {}
         self.version, self.left, self.output = 0, 800_000, ''
-        self.until = time.process_time() + 0.10   # Оставляем время на проверку исходного текста.
+        self.until = time.process_time() + 0.10   # Запас для _uncertain.
 
     def spend(self, size):
         self.left -= size
@@ -508,43 +489,55 @@ class _Script:
             self.version += 1
         return ''
 
-    def nested(self, text, stream=''):
+    def nested(self, text, stream='', *, outer=False):
         if len(text) > 120_000:
             raise _Limit
         self.spend(len(text) + len(stream) + 32)
         key = text, stream, self.version
         if key not in self.memo:
             self.output = self.memo[key] = ''  # Цикл уже проверяет внешний вызов.
-            if why := self.run(text, stream):
+            if why := self.run(text, stream, outer):
                 return why
             self.memo[key] = self.output
         self.output = self.memo[key]
         return ''
 
-    def save(self, path, append):
-        key = Path(path)
-        data = (self.files.get(key, '') if append else '') + self.output
+    def save(self, path, append, data):
+        key = self.cwd / path
+        data = (self.files.get(key, '') if append else '') + data
         self.spend(len(data))
         self.put(self.files, key, data)
         if any(map(_AUTO.fullmatch, key.parts)):
-            system = '/cron.d/' in path or path == '/etc/crontab'
-            return self.nested('\n'.join(_scheduled(data, system)))
+            system = 'cron.d' in key.parts or str(key) == '/etc/crontab'
+            return self.schedule(data, system)
         return ''
 
+    def schedule(self, data, system=False):
+        prefix = r'^(@\w+\s+|(?:[\d*/,-]+\s+){5})' + (r'\S+\s+' if system else '')
+        commands = []
+        for line in map(str.strip, data.splitlines()):
+            if line and not line.startswith('#'):
+                if match := re.match(prefix, line):
+                    self.at_reboot |= match[1].strip() == '@reboot'
+                    line = line[match.end():]
+                commands.append(re.sub(r'^Exec\w*\s*=\s*[-+!:@]*', '', line))
+        return self.nested('\n'.join(commands))
+
+    def read(self, word):
+        return self.files.get(self.cwd / word, self.files.get(Path(word)))
+
     def script_file(self, word):
-        path = Path(word)
-        if path in self.files:
-            return self.nested(self.files[path])
-        # Запись в другой известный файл не задаёт содержимое этого скрипта.
+        if (data := self.read(word)) is not None:
+            return self.nested(data)
         self.uncertain |= not self.files or _dynamic(word) or word.startswith('<(')
         return ''
 
-    def run(self, text, stream):
+    def run(self, text, stream, outer):
         args, dest, redirect, append, groups = [], '', '', False, []
         text = text.replace('\\\n', '') + '\n'
-        function = ''
-        piped = False
-        pos = after = 0
+        function, piped, review = '', False, []
+        pos = after = kept = 0
+        start = None  # Начало простой печати на экран во внешнем совете.
         while pos < len(text):
             self.spend(8)
             token = _TOKEN.match(text, pos)
@@ -576,7 +569,8 @@ class _Script:
                 if raw in _GROUPS:
                     if len(groups) >= 512:
                         raise _Limit
-                    groups.append(_Group(_GROUPS[raw], function, pos))
+                    groups.append(SimpleNamespace(end=_GROUPS[raw], function=function, start=pos,
+                                                  pattern=raw == 'case', parts=[]))
                     function = ''
                     if raw != 'for':
                         continue
@@ -584,10 +578,17 @@ class _Script:
                     function = header[1] or header[2]
                     pos = header.end()
                     continue
+                if outer and not dest and raw in ('echo', 'printf') and raw not in self.functions:
+                    start = token.start()
             if closing or raw in (';', ';;', '&', '&&', '|', '|&', '||', '(', ')', '\n'):
+                if start is not None and not piped and (not group or
+                        (raw == ')' and len(groups) == 1 and not group.function and _END.match(text, pos))):
+                    review.append(text[kept:start])
+                    kept = token.start()
+                start = None
                 if args or dest or stream:
                     self.output = stream
-                    if why := self.call(args, stream) or (dest and self.save(dest, append)):
+                    if why := self.call(args, stream) or (dest and self.save(dest, append, self.output)):
                         return why
                     stream = '' if dest else self.output
                     if not piped:
@@ -608,6 +609,7 @@ class _Script:
                         stream = ''.join(group.parts)
                 continue
             if token['io']:
+                start = None
                 redirect = raw[1:] if raw.startswith(('1>', '0<')) else raw
                 continue
             word = raw
@@ -619,25 +621,28 @@ class _Script:
                 try:
                     word = shlex.split(raw, comments=False)[0]
                 except ValueError:
-                    return _wide(' '.join(args) + ' ' + token.string[token.start():])
+                    why = _wide(' '.join(args) + ' ' + text[token.start():])
+                    return why or (_uncertain(text, self.at_reboot) if self.uncertain else '')
+            if inner or word.startswith('-v'):
+                start = None
             if redirect in ('>', '>>', '>|', '&>', '&>>'):
                 dest, append = word, redirect.endswith('>>')
             elif redirect == '<':
-                stream = self.files.get(Path(word), '')
+                stream = self.read(word) or ''
             elif redirect == '<<<':
                 stream = word
             elif redirect in ('<<', '<<-'):
                 self.spend(len(text) - pos)
-                start = text.find('\n', pos) + 1
-                end = re.compile(r'(?m)^\t*' + re.escape(word) + r'$').search(text, start)
+                body = text.find('\n', pos) + 1
+                end = re.compile(r'(?m)^\t*' + re.escape(word) + r'$').search(text, body)
                 after = end.end() + 1 if end else len(text)
-                stream = text[start:end.start() if end else None]
+                stream = text[body:end.start() if end else None]
                 if raw == word and re.search(r'\$\(|`', stream) and (why := _wide(stream)):
                     return why
             elif not redirect:
                 args.append(word)
             redirect = ''
-        return ''
+        return _uncertain(' '.join([*review, text[kept:]]), self.at_reboot) if outer and self.uncertain else ''
 
     def call(self, words, stream):
         if words[:1] == ['for'] and words[2:3] == ['in']:
@@ -675,10 +680,8 @@ class _Script:
             if name in _SHELLS:
                 opts, rest = _options(args, 'oO', 'rcfile init-file')
                 if 'c' in opts or 'command' in opts:
-                    if rest and rest[0]:
-                        return self.nested(rest[0], stream)
-                    self.uncertain = True
-                    return self.nested(stream)
+                    self.uncertain |= not (rest and rest[0])
+                    return self.nested(rest[0], stream) if rest and rest[0] else self.nested(stream)
                 if rest and 's' not in opts and rest[0] not in ('-', '/dev/stdin'):
                     return self.script_file(rest[0])
                 self.uncertain |= not stream
@@ -735,7 +738,8 @@ class _Script:
             return _systemctl(args)
         if name in ('pkill', 'killall'):
             return _kill(name, args)
-        if (name == 'kill' and '-1' in args[1:]) or _LOGOUT.search(line) or (name == 'loginctl' and _LOGIN.search(line)):
+        if ((name == 'kill' and '-1' in args[1:]) or (name == 'kwin_wayland' and '--replace' in args)
+                or _LOGOUT.search(line) or (name == 'loginctl' and _LOGIN.search(line))):
             return _risk(line)
         if name in ('echo', 'printf'):
             values = args[1:] if args and args[0] in ('-n', '-e', '-ne', '--') else args
@@ -751,19 +755,23 @@ class _Script:
                 self.output = ' '.join(values) + '\n'
                 if args and args[0] in ('-e', '-ne'):
                     self.output = self.output.replace('\\n', '\n')
+        elif name == 'cd' and args:
+            self.cwd /= args[-1]
+            self.version += 1
+        elif name in ('mv', 'cp') and len(args) >= 2 and (data := self.read(args[-2])):
+            return self.save(args[-1], False, data)
         elif name == 'tee':
             opts, paths = _options(args)
             for path in paths:
-                self.output = stream
-                if why := self.save(path, 'a' in opts or 'append' in opts):
+                if why := self.save(path, 'a' in opts or 'append' in opts, stream):
                     return why
             self.output = stream
         elif name in ('cat', 'at', 'batch', 'cron', 'crontab'):
-            parts = [stream, *(self.files.get(Path(a), '') for a in args)]
+            parts = [stream, *(self.read(a) or '' for a in args)]
             self.spend(sum(map(len, parts)))
             self.output = ''.join(parts)
             if name != 'cat':
-                return self.nested('\n'.join(_scheduled(self.output)))
+                return self.schedule(self.output)
         elif name in ('eval', 'trap'):
             self.uncertain |= name == 'eval' and (not args or any(map(_dynamic, args)))
             return self.nested(' '.join(args) if name == 'eval' else next(iter(args), ''))
@@ -775,8 +783,8 @@ class _Script:
                         return why
         elif name in ('.', 'source'):
             return self.script_file(args[0] if args else '')
-        elif Path(cmd) in self.files:
-            return self.nested(self.files[Path(cmd)])
+        elif self.files and (data := self.read(cmd)) is not None:
+            return self.nested(data)
         elif name not in _DATA or (name in ('git', 'rg', 'less', 'man') and
                 any(a.startswith(('--pre', '-c', '--ext-diff', '-O', '--open-files', '+')) for a in args)):
             self.spend(len(stream))
@@ -789,7 +797,7 @@ class _Script:
                 return why
             if self.files:
                 for arg in args:
-                    if (data := self.files.get(Path(arg))) and (why := self.nested(data)):
+                    if (data := self.read(arg)) and (why := self.nested(data)):
                         return why
         return ''
 
@@ -799,8 +807,6 @@ def command(text: str) -> str:
     if '/proc/sysrq-trigger' in text:
         return _risk('/proc/sysrq-trigger')
     try:
-        script = _Script()
-        why = script.nested(text)
-        return why or (_uncertain(text) if script.uncertain else '')
+        return _Script().nested(text, outer=True)
     except (_Limit, RecursionError):
         return 'Не удалось проверить весь совет. Выполнять его опасно для сеанса. Раздели совет на части.'

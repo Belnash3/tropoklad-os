@@ -6,7 +6,7 @@ import json
 import re
 import time
 
-from . import agent, engine, games, health, journal, known, pantry, selfupdate, session, tweaks, upgrade
+from . import actions, agent, engine, games, health, journal, known, pantry, selfupdate, session, tweaks, upgrade
 from .actions import ALL, Refused, proven
 from .base import STATE, TropoError, load_config, sh, write_atomic
 from .known import Problem
@@ -57,7 +57,7 @@ def _fix(p: Problem, auto: bool, screen: agent.Screen) -> str:
     if not auto:
         return f"{r.summary}{f' Могу починить: sudo tropo yes {r.offers[0]}' if r.offers else ''}"
     did = "; ".join(f"{text} (изменение {n})" for text, n in zip(r.did, r.changes, strict=True))
-    if r.changes and not all(proven(json.loads(journal.get(cid)["steps"])) is True for cid in r.changes):
+    if r.changes and not all(proven(actions.saved(journal.get(cid))) is True for cid in r.changes):
         return f"не смог подтвердить результат: {did}."
     if r.later:
         return f"записал: {did}. {session.WHEN}"

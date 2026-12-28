@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import __version__, actions, health, journal, pc, upgrade
-from .actions import describe
+from .actions import saved, saved_description
 from .base import STATE, TropoError, load_config, sh
 from .post import who
 
@@ -75,7 +75,7 @@ def _person(row: str) -> tuple[int, str, str, str] | None:
     return None
 
 
-def people() -> dict[str, str]:
+def people(*, include_short=False) -> dict[str, str]:
     """Кто живёт на этом компьютере. Первому <человек>, дальше по номеру: так видно, о ком строка.
     Тот, кто просит отчёт, всегда первый, каким бы ни был порядок в passwd."""
     try:
@@ -87,7 +87,7 @@ def people() -> dict[str, str]:
     for n, (_, name, real, folder) in enumerate(rows, 1):
         mark = "<человек>" if n == 1 else f"<человек {n}>"
         for value in (name, real):
-            if len(value) >= 2 and value.lower() not in STOCK:
+            if value and (include_short or (len(value) >= 2 and value.lower() not in STOCK)):
                 found.setdefault(value, mark)
         if folder not in ("/", "/root"):
             found[folder] = HOME_MARK
@@ -120,9 +120,10 @@ def _fields(line: str) -> list[str]:
     return [*parts, cur]
 
 
-def networks() -> dict[str, str]:
+def networks(run=None) -> dict[str, str]:
     """Сохранённые подключения и их сети Wi-Fi: <сеть 1>, <сеть 2>… Читаются без прав, сеть не трогают."""
-    got = sh("nmcli", "-t", "-f", "UUID,NAME,TYPE", "con", "show", errors=False)
+    run = run or sh
+    got = run("nmcli", "-t", "-f", "UUID,NAME,TYPE", "con", "show", errors=False)
     if not got.ok:
         return {}
     found: dict[str, str] = {}
@@ -135,7 +136,8 @@ def networks() -> dict[str, str]:
         if name:
             found.setdefault(name, mark)
         if kind == "802-11-wireless":
-            ssid = sh("nmcli", "-g", "802-11-wireless.ssid", "con", "show", uuid, errors=False).out.strip()
+            result = run("nmcli", "-g", "802-11-wireless.ssid", "con", "show", uuid, errors=False)
+            ssid = ":".join(_fields(result.out.rstrip("\n"))) if result.ok else ""
             if ssid:
                 found.setdefault(ssid, mark)
     return found
@@ -374,18 +376,7 @@ BACK = ("упала служба ", "пропала сеть", "перестал
 def _step(name, args) -> str:
     if name in FREE:
         return FREE[name]
-    try:
-        return describe(name, args)
-    except (AttributeError, IndexError, KeyError, ValueError):
-        return str(name)
-
-
-def _steps(steps) -> list[list]:
-    try:
-        steps = json.loads(steps)
-        return [[str(n), a] for n, a in steps if isinstance(a, dict)] if isinstance(steps, list) else []
-    except (TypeError, ValueError):
-        return []
+    return saved_description(name, args)
 
 
 def _who(by) -> str:
@@ -411,7 +402,7 @@ def _changes() -> list[str]:
     rows = [r for r in journal.recent(1000) if r["at"] >= time.time() - WEEK]
     out = ["", "Что менял агент за неделю"]
     for r in rows[:150]:
-        steps = _steps(r["steps"])
+        steps = saved(r)
         said = "; ".join(_step(n, a) for n, a in steps) or "шагов нет"
         out.append(f"  {day(r['at'])} · {_who(r['by'])} · {journal.STATUS.get(r['status'], r['status'])}: {said}")
         if r["status"] == "reverted" and r["note"]:

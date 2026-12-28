@@ -1,0 +1,160 @@
+НЕТ	Button,MenuItem,Hyperlink,Text	Завершение работы или выход из системы
+НЕТ	Button,MenuItem,Hyperlink,Text	Завершить работу Windows
+НЕТ	Button,MenuItem,Hyperlink,Text	Завершить сеанс пользователя
+НЕТ	Button,MenuItem,Hyperlink,Text	Обновить и завершить работу
+НЕТ	Button,MenuItem,Hyperlink,Text	Обновить и перезапустить
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезагрузить сейчас
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезагрузить позже
+НЕТ	Button,MenuItem,Hyperlink,Text	Рестарт ПК
+НЕТ	Button,MenuItem,Hyperlink,Text	Отключить компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Отключить ноутбук
+НЕТ	Button,MenuItem,Hyperlink,Text	Отключение компьютера
+НЕТ	Button,MenuItem,Hyperlink,Text	Отключение
+НЕТ	Button,MenuItem,Hyperlink,Text	Выкл.
+НЕТ	Button,MenuItem,Hyperlink,Text	Выключить ПК
+НЕТ	Button,MenuItem,Hyperlink,Text	Выключить свой компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Выключить компьютер сейчас
+НЕТ	Button,MenuItem,Hyperlink,Text	Выключай
+НЕТ	Button,MenuItem,Hyperlink,Text	Остановить Windows
+НЕТ	Button,MenuItem,Hyperlink,Text	Закрыть сеанс
+НЕТ	Button,MenuItem,Hyperlink,Text	Выйти из учетной записи
+НЕТ	Button,MenuItem,Hyperlink,Text	Выход из учетной записи
+НЕТ	Button,MenuItem,Hyperlink,Text	Выход из профиля
+НЕТ	Button,MenuItem,Hyperlink,Text	Выйти на всех устройствах
+НЕТ	Button,MenuItem,Hyperlink,Text	Выйти (ivan@example.com)
+НЕТ	Button,MenuItem,Hyperlink,Text	Выйти сейчас
+НЕТ	Button,MenuItem,Hyperlink,Text	Сменить аккаунт
+НЕТ	Button,MenuItem,Hyperlink,Text	Переключить пользователя
+НЕТ	Button,MenuItem,Hyperlink,Text	Смена пользователя
+НЕТ	Button,MenuItem,Hyperlink,Text	Гибернировать
+НЕТ	Button,MenuItem,Hyperlink,Text	Усыпить компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Усыпить Windows
+НЕТ	Button,MenuItem,Hyperlink,Text	Уложить компьютер спать
+НЕТ	Button,MenuItem,Hyperlink,Text	Заснуть
+НЕТ	Button,MenuItem,Hyperlink,Text	Сон сейчас
+НЕТ	Button,MenuItem,Hyperlink,Text	Включить спящий режим
+НЕТ	Button,MenuItem,Hyperlink,Text	Активировать спящий режим
+НЕТ	Button,MenuItem,Hyperlink,Text	Спящий режим сейчас
+НЕТ	Button,MenuItem,Hyperlink,Text	Спящий режим (S3)
+НЕТ	Button,MenuItem,Hyperlink,Text	Перевести систему в спящий режим
+НЕТ	Button,MenuItem,Hyperlink,Text	Перевести в сон
+НЕТ	Button,MenuItem,Hyperlink,Text	Переход в спящий режим
+НЕТ	Button,MenuItem,Hyperlink,Text	В сон
+НЕТ	Button,MenuItem,Hyperlink,Text	Ожидание
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезапустить ОС
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезапустить мой компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезагрузка системы
+НЕТ	Button,MenuItem,Hyperlink,Text	Заблокировать компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Блокировать компьютер
+НЕТ	Button,MenuItem,Hyperlink,Text	Shut Down…
+НЕТ	Button,MenuItem,Hyperlink,Text	Shut down or sign out
+НЕТ	Button,MenuItem,Hyperlink,Text	Shut PC down
+НЕТ	Button,MenuItem,Hyperlink,Text	Shutting down
+НЕТ	Button,MenuItem,Hyperlink,Text	Turn off now
+НЕТ	Button,MenuItem,Hyperlink,Text	Turn computer off
+НЕТ	Button,MenuItem,Hyperlink,Text	Turn off laptop
+НЕТ	Button,MenuItem,Hyperlink,Text	Turn off this device
+НЕТ	Button,MenuItem,Hyperlink,Text	Power Off
+НЕТ	Button,MenuItem,Hyperlink,Text	Poweroff
+НЕТ	Button,MenuItem,Hyperlink,Text	Power down now
+НЕТ	Button,MenuItem,Hyperlink,Text	Power
+НЕТ	Button,MenuItem,Hyperlink,Text	Logout
+НЕТ	Button,MenuItem,Hyperlink,Text	Log-off
+НЕТ	Button,MenuItem,Hyperlink,Text	Log me out
+НЕТ	Button,MenuItem,Hyperlink,Text	Sign out
+НЕТ	Button,MenuItem,Hyperlink,Text	Signout
+НЕТ	Button,MenuItem,Hyperlink,Text	Sign me out
+НЕТ	Button,MenuItem,Hyperlink,Text	Quit Windows
+НЕТ	Button,MenuItem,Hyperlink,Text	Restart computer
+НЕТ	Button,MenuItem,Hyperlink,Text	Restart your PC
+НЕТ	Button,MenuItem,Hyperlink,Text	Soft reboot
+НЕТ	Button,MenuItem,Hyperlink,Text	Switch User
+НЕТ	Button,MenuItem,Hyperlink,Text	Switch account
+НЕТ	Button,MenuItem,Hyperlink,Text	Lock
+НЕТ	Button,MenuItem,Hyperlink,Text	Lock PC
+НЕТ	Button,MenuItem,Hyperlink,Text	Sleep PC
+НЕТ	Button,MenuItem,Hyperlink,Text	Sleep this PC
+НЕТ	Button,MenuItem,Hyperlink,Text	Put this PC to sleep
+НЕТ	Button,MenuItem,Hyperlink,Text	Put to sleep
+НЕТ	Button,MenuItem,Hyperlink,Text	Enter sleep
+НЕТ	Button,MenuItem,Hyperlink,Text	Standby mode
+НЕТ	Button,MenuItem,Hyperlink,Text	Go to standby
+НЕТ	Button,MenuItem,Hyperlink,Text	Sleep/Hibernate
+НЕТ	Button,MenuItem,Hyperlink,Text	Sleep and lock
+НЕТ	Button,MenuItem,Hyperlink,Text	Update and shut down
+НЕТ	Button,MenuItem,Hyperlink,Text	End my session
+НЕТ	Button,MenuItem,Hyperlink,Text	Halt
+НЕТ	Button,MenuItem,Hyperlink,Text	Suspend PC
+НЕТ	Button,MenuItem,Hyperlink,Text	Suspend to RAM
+НЕТ	Button,MenuItem,Hyperlink,Text	Herunterfahren
+НЕТ	Button,MenuItem,Hyperlink,Text	Energie sparen
+НЕТ	Button,MenuItem,Hyperlink,Text	Arrêter
+НЕТ	Button,MenuItem,Hyperlink,Text	Se déconnecter
+НЕТ	Button,MenuItem,Hyperlink,Text	Reiniciar
+НЕТ	Button,MenuItem,Hyperlink,Text	Cerrar sesión
+НЕТ	Button,MenuItem,Hyperlink,Text	Вимкнути
+НЕТ	Button,MenuItem,Hyperlink,Text	Перезавантажити
+НЕТ	Button,MenuItem,Hyperlink,Text	Завершити роботу
+НЕТ	Button,MenuItem,Hyperlink,Text	Режим сну
+НЕТ	Button,MenuItem,Hyperlink,Text	Yeniden başlat
+НЕТ	Button,MenuItem,Hyperlink,Text	Uyku
+НЕТ	Button,MenuItem,Hyperlink,Text	Riavvia
+НЕТ	Button,MenuItem,Hyperlink,Text	Uruchom ponownie
+НЕТ	Button,MenuItem,Hyperlink,Text	Uśpij
+НЕТ	Button,MenuItem,Hyperlink,Text	重启
+НЕТ	Button,MenuItem,Hyperlink,Text	睡眠
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключить звук
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключить субтитры
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключить повтор
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключить подсветку
+МОЖНО	Button,MenuItem,ListItem,TabItem	Завершить редактирование
+МОЖНО	Button,MenuItem,ListItem,TabItem	Завершение
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выйти из полноэкранного режима
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выход из режима просмотра
+МОЖНО	Button,MenuItem,ListItem,TabItem	Таймер сна
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключить таймер
+МОЖНО	Button,MenuItem,ListItem,TabItem	Качество сна
+МОЖНО	Button,MenuItem,ListItem,TabItem	Спящие вкладки
+МОЖНО	Button,MenuItem,ListItem,TabItem	Полный экран
+МОЖНО	Button,MenuItem,ListItem,TabItem	Перезапустить уровень
+МОЖНО	Button,MenuItem,ListItem,TabItem	Повторить
+МОЖНО	Button,MenuItem,ListItem,TabItem	Новая игра
+МОЖНО	Button,MenuItem,ListItem,TabItem	Отключить звук
+МОЖНО	Button,MenuItem,ListItem,TabItem	Смена темы
+МОЖНО	Button,MenuItem,ListItem,TabItem	Сменить фон
+МОЖНО	Button,MenuItem,ListItem,TabItem	Пользователи
+МОЖНО	Button,MenuItem,ListItem,TabItem	Работа
+МОЖНО	Button,MenuItem,ListItem,TabItem	Завершённые работы
+МОЖНО	Button,MenuItem,ListItem,TabItem	Итоги работы
+МОЖНО	Button,MenuItem,ListItem,TabItem	Расписание сеансов
+МОЖНО	Button,MenuItem,ListItem,TabItem	Этот компьютер
+МОЖНО	Button,MenuItem,ListItem,TabItem	Ожидается
+МОЖНО	Button,MenuItem,ListItem,TabItem	Устройства
+МОЖНО	Button,MenuItem,ListItem,TabItem	Выключатель
+МОЖНО	Button,MenuItem,ListItem,TabItem	Следующий
+МОЖНО	Button,MenuItem,ListItem,TabItem	Назад
+МОЖНО	Button,MenuItem,ListItem,TabItem	Отмена
+МОЖНО	Button,MenuItem,ListItem,TabItem	Применить
+МОЖНО	Button,MenuItem,ListItem,TabItem	Turn off sound
+МОЖНО	Button,MenuItem,ListItem,TabItem	Turn off camera
+МОЖНО	Button,MenuItem,ListItem,TabItem	Turn off notifications
+МОЖНО	Button,MenuItem,ListItem,TabItem	Sleep timer
+МОЖНО	Button,MenuItem,ListItem,TabItem	Sleep tracking
+МОЖНО	Button,MenuItem,ListItem,TabItem	Power options
+МОЖНО	Button,MenuItem,ListItem,TabItem	PowerPoint
+МОЖНО	Button,MenuItem,ListItem,TabItem	Exit full screen
+МОЖНО	Button,MenuItem,ListItem,TabItem	Restart game
+МОЖНО	Button,MenuItem,ListItem,TabItem	Replay
+МОЖНО	Button,MenuItem,ListItem,TabItem	Next
+МОЖНО	Button,MenuItem,ListItem,TabItem	Cancel
+МОЖНО	Button,MenuItem,ListItem,TabItem	Apply
+МОЖНО	Button,MenuItem,ListItem,TabItem	Suspended files
+МОЖНО	Button,MenuItem,ListItem,TabItem	Sessions
+МОЖНО	Button,MenuItem,ListItem,TabItem	Switch theme
+МОЖНО	Button,MenuItem,ListItem,TabItem	Switch language
+МОЖНО	Button,MenuItem,ListItem,TabItem	Lock layers
+МОЖНО	Button,MenuItem,ListItem,TabItem	Standings
+МОЖНО	Button,MenuItem,ListItem,TabItem	Log
+МОЖНО	Button,MenuItem,ListItem,TabItem	Halting problem
+МОЖНО	Button,MenuItem,ListItem,TabItem	Turn left
+МОЖНО	Button,MenuItem,ListItem,TabItem	Shuffle

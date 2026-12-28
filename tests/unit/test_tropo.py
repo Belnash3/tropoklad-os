@@ -928,7 +928,7 @@ class Model(Base):
         self.patch(model, "CHOSEN", TMP / "chosen")
         self.patch(model, "AGREED", TMP / "agreed")
         self.patch(model, "memory_gb", lambda: (4, 0))
-        self.patch(cli, "root", lambda: None)
+        self.patch(cli, "root", lambda *_: None)
         pull = mock.Mock()
         self.patch(model, "pull", pull)
         start = mock.Mock(return_value=Done(0, ""))
@@ -1553,7 +1553,7 @@ class ConnectFind(Base):
         self.patch(finds, "addresses", lambda: ["https://feed.test"])
         self.open = []
         self.patch(finds, "fetch", lambda _: "\n".join(map(json.dumps, self.open)))
-        self.patch(cli, "root", lambda: None)
+        self.patch(cli, "root", lambda *_: None)
         self.addCleanup(finds.DB.unlink, missing_ok=True)
         self.feed(self.item)
 
@@ -1774,7 +1774,7 @@ class Club(Base):
     def test_command_never_says_the_key(self):
         """Окно передаёт ключ на вход. Ни вопроса, ни ключа в ответе нет, и в ошибке тоже."""
         self.serve(['{"title": "a"}'])
-        self.patch(cli, "root", lambda: None)
+        self.patch(cli, "root", lambda *_: None)
         for typed, code in ((self.key[:-1], 1), (self.key, 0)):
             out, err = io.StringIO(), io.StringIO()
             with mock.patch("sys.stdin", io.StringIO(typed + "\n")), mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
@@ -1914,7 +1914,7 @@ class SystemKeys(Base):
         self.assertTrue(club.KEY.exists())
 
     def test_off(self):
-        self.patch(cli, "root", lambda: None)
+        self.patch(cli, "root", lambda *_: None)
         self.patch(codex, "share", lambda: None)
         self.patch(codex, "CONFIG", keys.STATE / "config.toml")
         self.patch(codex, "TERMINAL", keys.ETC / "codex.terminal")

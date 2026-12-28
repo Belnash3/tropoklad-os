@@ -21,19 +21,46 @@ from . import __version__, base, journal
 from .base import Refused, TropoError, lazy
 
 # Лёгкие команды зовут окно и малыш по несколько раз в минуту, поэтому модуль читаем при первом обращении к нему.
-(actions, agent, club, codex, crew, daily, engine, fetch, finds, games, gate, guess, hands, health, keys, known,
+(actions, agent, club, codex, crew, daily, engine, faillock, fetch, finds, games, gate, guess, hands, health, keys, known,
  model, movein, pantry, pc, pet, post, projects, report, selfupdate, session, snap, tweaks, upgrade, voice) = map(lazy, (
-    "actions", "agent", "club", "codex", "crew", "daily", "engine", "fetch", "finds", "games", "gate", "guess",
+    "actions", "agent", "club", "codex", "crew", "daily", "engine", "faillock", "fetch", "finds", "games", "gate", "guess",
     "hands", "health", "keys", "known", "model", "movein", "pantry", "pc", "pet", "post", "projects", "report",
     "selfupdate", "session", "snap", "tweaks", "upgrade", "voice"))
 
 BOLD, DIM, GREEN, YELLOW, END = ("\033[1m", "\033[2m", "\033[92m", "\033[33m", "\033[0m") if sys.stdout.isatty() else ("",) * 5
 
 
-def root() -> None:
+def _password(a, *, request=False) -> bool:
+    """После отказа проверяем ещё раз, только если до запроса пароль был открыт."""
+    if (not sys.stdout.isatty() or not sys.stderr.isatty()
+            or any(getattr(a, flag, False) for flag in ("lines", "json", "background", "night_only"))):
+        return False
+    # До 90 мс на sudo и по 80 мс на faillock до и после запроса.
+    try:
+        cached = subprocess.run(["sudo", "-n", "true"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=.09, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if cached.returncode == 0:
+        return False
+    status = faillock.state(sudo=True)
+    if text := faillock.warning(status):
+        print(text, file=sys.stderr, flush=True)
+    if status and status.locked_until is not None:
+        if request:
+            print("Когда пароль откроется, повтори просьбу.", file=sys.stderr)
+        sys.exit(1)
+    return status is not None
+
+
+def root(a=None) -> None:
     """Команды, которые меняют систему, перезапускаем через sudo."""
     if os.geteuid() != 0:
-        os.execvp("sudo", ["sudo", "/usr/bin/tropo", *sys.argv[1:]])
+        _password(a)
+        try:
+            os.execvp("sudo", ["sudo", "/usr/bin/tropo", *sys.argv[1:]])
+        except FileNotFoundError as error:
+            raise TropoError("Не нашёл sudo. Установи sudo или запусти Tropo от root.") from error
 
 
 def wish(a: argparse.Namespace, command: str, words: list[str]) -> str | None:
@@ -58,6 +85,7 @@ def wish(a: argparse.Namespace, command: str, words: list[str]) -> str | None:
         if problem and not problem.steps:
             print(problem.text)
             return None
+    check_after = _password(a, request=True)
     fd, path = tempfile.mkstemp(prefix="tropo-", dir=os.environ.get("XDG_RUNTIME_DIR"))
     handlers = {}
     try:
@@ -68,10 +96,14 @@ def wish(a: argparse.Namespace, command: str, words: list[str]) -> str | None:
             json.dump(text, f)
         flags = [f"--{x}" for x in ("lines", "night") if getattr(a, x, False)]
         code = subprocess.call(["sudo", "/usr/bin/tropo", command, *flags, "--request-file", path])
+    except FileNotFoundError as error:
+        raise TropoError("Не нашёл sudo. Установи sudo или запусти Tropo от root.") from error
     finally:
         Path(path).unlink(missing_ok=True)
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
+    if code and check_after and (text := faillock.warning(faillock.state(sudo=True), after=True)):
+        print(text, file=sys.stderr)
     sys.exit(code if code >= 0 else 128 - code)
 
 
@@ -118,10 +150,10 @@ def day(at: float) -> str:
 
 
 def history(row):
-    steps = json.loads(row["steps"])
+    steps = actions.saved(row)
     units = actions.service_names(steps)
     note = "" if row["note"] == session.LATER and not session.waits(row) else row["note"]      # с тех пор перезагрузились
-    return dict(said="; ".join(actions.describe(n, a, tech=False) for n, a in steps),
+    return dict(said="; ".join(actions.saved_description(n, a, tech=False) for n, a in steps),
                 tech=" · ".join(filter(None, [", ".join(units), actions.stays(steps)])),
                 why=actions.without_names(row["why"], units), note=actions.without_names(note, units))
 
@@ -312,7 +344,7 @@ def cmd_do(a: argparse.Namespace) -> None:
 
 
 def cmd_fix(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     done = "\n".join(daily.fix(lines_screen(False) if a.lines else agent.Screen()))
     print(json.dumps({"end": done}, ensure_ascii=False) if a.lines else done)
 
@@ -356,7 +388,7 @@ def _crew_reply(a, message):
 
 def cmd_crew(a: argparse.Namespace) -> None:
     if a.night and a.request in (["off"], ["on"]):
-        root()
+        root(a)
         enabled = a.request == ["on"]
         base.set_option("agent", "night_enabled", enabled)
         _crew_reply(a, "Ночная очередь включена." if enabled else "Ночная очередь выключена.")
@@ -373,7 +405,7 @@ def cmd_post(a):
     if a.id is None and not a.lines:
         print(post.status())
         return
-    root()
+    root(a)
     rows = crew.recent(a.id)
     if a.lines:
         print(json.dumps({"crew": rows}, ensure_ascii=False))
@@ -393,32 +425,32 @@ def cmd_post(a):
 
 
 def cmd_more(a):
-    root()
+    root(a)
     crew.more(a.id)
     _crew_reply(a, "Продолжаю.")
 
 
 def cmd_no(a):
-    root()
+    root(a)
     engine.decline(a.id)
     crew.approved(a.id)
     _crew_reply(a, "Предложение отклонено.")
 
 
 def cmd_night_time(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     base.set_option("agent", "night_time", base.night_time(a.clock))
     _crew_reply(a, f"Ночная очередь начнётся в {a.clock}.")
 
 
 def cmd_crew_run(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     if not crew.run(night_only=a.night_only):
         raise SystemExit(75)          # служба повторит сама
 
 
 def cmd_update(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     lines = getattr(a, "lines", False)
     screen = lines_screen(True) if lines else agent.Screen(ask=yes)
     token = upgrade.progress.set(_progress(screen, lines))
@@ -488,7 +520,7 @@ def cmd_changes(a: argparse.Namespace) -> None:
 
 
 def cmd_undo(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     if a.to is None:
         text = engine.undo(a.id)
         if a.id is not None:
@@ -500,8 +532,8 @@ def cmd_undo(a: argparse.Namespace) -> None:
 
 
 def cmd_yes(a: argparse.Namespace) -> None:
-    root()
-    proposed = json.loads(journal.get(a.id)["steps"])
+    root(a)
+    proposed = actions.saved(journal.get(a.id), execute=True)
     preview = [actions.visible(f"{a['path']}\n\n{a['content']}") for n, a in proposed if n == "write_config"]
     if any(n == "update_system" for n, _ in proposed):
         try:
@@ -519,7 +551,7 @@ def cmd_yes(a: argparse.Namespace) -> None:
     crew.approved(a.id)
     if not done.ok:
         return _crew_reply(a, f"Не вышло: {done.text}")
-    steps = json.loads(journal.get(done.id)["steps"])
+    steps = actions.saved(journal.get(done.id))
     verified = actions.proven(steps)
     said = {True: "Сделал, проверил.", False: "По журналу сделано, а на деле нет.", None: "Сделал."}[
         verified]
@@ -538,7 +570,7 @@ def about(num: str, text: str, snapshots: dict | None = None) -> str:
         snapshots = journal.snapshots()
     if found := snapshots.get(int(num)):
         when, row = found
-        return f"{when} {row['id']}: {'; '.join(actions.describe(n, a) for n, a in json.loads(row['steps']))}"
+        return f"{when} {row['id']}: {'; '.join(actions.saved_description(n, a) for n, a in actions.saved(row))}"
     if text.startswith("before undo "):
         return f"перед отменой изменения {text.split()[-1]}"
     return {"clean install": "чистая установка"}.get(text, text)
@@ -557,7 +589,7 @@ def cmd_snapshots(_: argparse.Namespace) -> None:
 
 
 def cmd_rollback(a: argparse.Namespace) -> None:
-    root()
+    root(a)
     num = a.snapshot
     if num is None:
         num = journal.get()["pre"]
@@ -617,7 +649,7 @@ class _Kinds:
 def cmd_finds(a: argparse.Namespace) -> None:
     if a.what == "refresh":
         if os.geteuid() != 0:
-            root()
+            root(a)
         # restart, а не start: иначе прицепимся к уже идущему сбору, который не видел свежих настроек.
         r = base.sh("systemctl", "restart", "tropo-finds.service", timeout=1800)
         print(base.sh("journalctl", "-u", "tropo-finds.service", "-n", "20", "-o", "cat", "--no-pager").out if r.ok else r.out)
@@ -712,7 +744,7 @@ def cmd_model(a: argparse.Namespace) -> None:
         best = best or model.pick(*model.memory_gb())
         print(f"Сейчас: {mine}\nПод этот компьютер: {best['name']}. Почему: tropo pc")
         return
-    root()
+    root(a)
     best = model.pick(*model.memory_gb())
     want = str(best["name"]) if a.name == "auto" else a.name
     if a.name == "auto" and model.waiting():
@@ -741,7 +773,7 @@ def cmd_codex(a: argparse.Namespace) -> None:
         else:
             codex.drop(home)
         return
-    root()
+    root(a)
     if a.what == "off":
         codex.forget()
         codex.share()
@@ -888,7 +920,7 @@ def cmd_keys(a: argparse.Namespace) -> None:
             raise TropoError("Укажи номер ключа.") from None
     if not a.what:
         return keys_list()
-    root()
+    root(a)
     if a.what == "add":
         return keys_add(a.lines, a.find)
     ids = [r["id"] for r in pantry.listing()]
@@ -1082,7 +1114,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args.run(args)
     except (TropoError, Refused) as e:
-        print(e, file=sys.stderr)
+        if getattr(args, "lines", False) and args.run in (cmd_yes, cmd_undo):
+            print(json.dumps({"end": str(e)}, ensure_ascii=False))
+        else:
+            print(e, file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
         return 130

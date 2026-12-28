@@ -1,0 +1,120 @@
++ df -h /
++ loginctl list-sessions
++ free -m
++ pacman -Qq
++ df -T
++ systemctl list-units --type=service --state=running
++ nmcli connection show
++ uname -r
++ pacman -Ql bash
++ sensors -j
++ lsblk
++ lsblk -d -o NAME,MODEL,SIZE
++ pacman -Q linux linux-firmware
++ nmcli device
++ lsusb -t
++ lspci
++ findmnt -r
++ journalctl -u cups
++ nmcli -t device status
++ nmcli device status
++ timedatectl status
++ pacman --query --info glibc
++ pacman -Qdtq
++ findmnt
++ df --human-readable
++ ip neigh show
++ localectl status
++ swapon --show
++ journalctl --unit=sshd --lines=20
++ findmnt -T /home
++ ip -br link
++ systemctl is-enabled sshd
++ bluetoothctl show
++ ip -br addr
++ pacman -Q -l systemd
++ journalctl -u cups -n 1000
++ ip link show dev eth0
++ swapon --show=NAME,SIZE,USED
++ df -hi
++ ls
++ journalctl -b -u sshd -n 50
++ systemctl --failed
++ uptime
++ ip -4 addr show
++ systemctl --no-pager list-units --failed
++ findmnt /
++ bluetoothctl devices
++ nmcli device show
++ df   -hT
++ pacman -Qk bash
++ ip route show
++ df -Th
++ lsblk -fp
++ ip address show
++ uptime -p
++ df -h /home
++ localectl
++ lspci -k
++ lscpu -J
++ sensors -u
+- nmcli connection up home
+- uname -r >x
+- pacman -Qir/tmp
+- pacman -Syu
+- sensors -s
+- findmnt -o UNKNOWN
+- journalctl -u --flush
+- findmnt --poll
+- pacman -Q --hookdir /tmp
+- df -h \x
+- pacman -Q --dbp /tmp
+- journalctl -u cups --vacuum-size=1M
+- nmcli -ts connection show
+- systemctl --failed reboot
+- lspci -F/tmp/x
+- ip netns exec a sh
+- lsblk --sysr /tmp
+- pacman -Q -- -Syu
+- df -hT > file
+- nmcli networking off
+- uptime -p;id
+- lsblk -f>out
+- nmcli device wifi show-password
+- ip   link   set   eth0 up
+- pacman -Qi --dbpath=/tmp
+- uname -r | id
+- bluetoothctl power on
+- findmnt --verify
+- systemctl list-units --root=/tmp
+- pacman -Q --config=/tmp/a
+- pacman -Rns bash
+- lsblk --fs=x
+- pacman -Q --logfile=/tmp/a
+- printenv
+- pacman -Qk -k bash
+- pacman -Q --sysroot /mnt
+- pacman -Q --cachedir=/tmp
+- ip route replace default
+- lsblk —fs
+- journalctl -u cups -n all
+- pacman -Q --check --check
+- findmnt -F/etc/shadow
+- ps -eo args
+- swapon
+- systemctl stop cups
+- localectl set-keymap us
+- journalctl -u cups -f
+- lsblk --sysroot=/tmp
+- /bin/uname -r
+- pacman -Ql --root /tmp
+- df -h $(id)
+- df -h /etc/shadow
+- ps aux
+- lscpu --sysroot /tmp
+- df -h && id
+- ip addr add 1.2.3.4 dev eth0
+- loginctl terminate-session 1
+- systemctl status --host=x
+- lspci -M
+- loginctl enable-linger root

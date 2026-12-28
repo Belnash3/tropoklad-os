@@ -42,6 +42,11 @@ def save(cid: int, person: str) -> None:
     (SAVED / f"{cid}.who").write_text(person)
 
 
+def has_session_data(cid: int) -> bool:
+    return (power_snapshot_exists(cid) or power_system_reverted(cid)
+            or (SAVED / f"{cid}.who").exists() or (SAVED / f"{cid}.tar").exists())
+
+
 def restore(cid: int) -> str:
     """Вернуть вид, каким он был до изменения cid. Не откладывали, значит нечего и возвращать."""
     # Настройки питания — существенная часть отмены, в отличие от темы и обоев.

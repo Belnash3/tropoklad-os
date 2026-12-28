@@ -62,6 +62,7 @@ You can connect your own model instead: any service with an `https://…/v1` add
 
 - **In conversation:** your words, the earlier conversation, notes about you, recent tasks, the time and the computer's load.
 - **When it works with the mouse,** after your yes: the names of open programs, then the window it works in: its title, labels, the text in its fields, the start of an open document, and a picture. On the desktop and the taskbar it takes no picture, but it sends the names of all icons, which are the names of your files and folders, plus the taskbar buttons and the icons near the clock. If it finds a password field in that window, it takes no picture and does not read the field.
+- **When you ask where to press,** after your yes and only if it did not find the button itself: your question and the labels of that one window, without a picture and without the text in its fields.
 - **From the terminal:** only the phrase Tropo did not understand.
 
 Text that looks like a password or a key is cut out here too, by the same patterns. Nothing is cut out of the picture itself, so close anything private in that window first. With a local Ollama all of this stays on the computer.
@@ -70,9 +71,11 @@ Text that looks like a password or a key is cut out here too, by the same patter
 
 Yes, with your own AI model and after a yes each time. It sees the names of open programs, and after that only the program it works in, including its menus and pop-up windows: the list of controls and a picture. On the desktop and the taskbar it reads the names of icons and buttons and takes no picture. Move the mouse or press a key and it stops. It may take a very small movement for jitter. The Stop button and Esc also stop it.
 
-It does not press buttons for payment, sending, publishing, deleting, installing or signing in: it recognises them by their labels and tells you what to press. Before a plain Yes or OK, a button in a language it does not know, or a button without a label, it asks you first. It does not open terminals, the registry editor, the task manager, password managers, remote access programs or windows with administrator rights. One task is limited to 30 questions to the model, 80 actions and about 8 minutes. It can replace text in a document and save it, so make a copy of anything important.
+It does not press buttons for payment, sending, publishing, deleting, installing, signing in or out, shutting down, restarting or sleep: it recognises them by their labels and tells you what to press. If a label says turn off or restart and it does not know what exactly, it asks. Before a plain Yes or OK, signing up or subscribing, a button in a language it does not know, or a button without a label, it asks you first. It does not open terminals, the registry editor, the task manager, password managers, remote access programs or windows with administrator rights. One task is limited to 30 questions to the model, 80 actions and about 8 minutes. It can replace text in a document and save it, so make a copy of anything important.
 
 **It changes Windows settings by mouse** if you ask: night light, dark theme, taskbar, notifications, sound, display, power, mouse, keyboard and accessibility. One yes covers the whole request. At the end it says what the setting was and what it is now, or that it could not check. "Undo" does not revert these. Updates, reset, security, camera and file access, accounts, proxy, VPN and remote access it only shows.
+
+**It can also just show you the place.** Ask "where do I press to print?" in Russian and it draws a frame around the button. You press it yourself, the click goes through the frame. It never frames buttons that delete, pay, send, install, sign in or agree to something, and gives no hints next to a password field. Not tested on real computers yet.
 
 We tested this with `qwen3.5:9b` in Ollama. It manages simple tasks but sometimes gets confused and gives up. Start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`.
 

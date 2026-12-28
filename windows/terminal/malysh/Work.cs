@@ -37,6 +37,8 @@ public sealed class View
     public IntPtr Window;
     internal Surface Surface;
     internal Step Step;
+    /// <summary>Из каких окон собран этот взгляд: рамка снимется, если хоть одно сдвинется.</summary>
+    internal Pane[] Panes = new Pane[0];
     public bool Incomplete;
     /// <summary>Какие программы открыты. Только имена: заголовки окон бывают личными.</summary>
     public string[] Open = new string[0];
@@ -210,7 +212,7 @@ public sealed class Work
 
     static string State(Thing t) => Permit.ManualState(t) is { Length: > 0 } state ? state : t.On ? "включено" : t.Off ? "выключено" : t.Text.Trim() == "" ? "" : "«" + Memory.Hide(Cut(t.Text.Trim(), 40)) + "»";
     // Список в настройках Windows 10 бывает назван своим же значением: после выбора меняется и имя.
-    static string Place(Thing t) => Permit.ManualState(t) != "" ? t.Id
+    static string Place(Thing t) => Permit.ManualState(t) != "" ? Permit.Spot(t)
         : t.Kind == "ComboBox" && t.Id != "" && t.Name.Trim() == t.Text.Trim() ? t.Id + "|" : t.Id + "|" + t.Name;
 
     bool Repeat(Thing? t, bool twice) => t != null && Permit.ManualState(t) != "" && (twice || _turned.ContainsKey(Place(t)));
@@ -228,9 +230,14 @@ public sealed class Work
     void Remember(Thing? t, string was)
     {
         // Выбрал строку выпавшего списка: значит, поменялся сам список.
-        if (_last is { Kind: "ComboBox" } list && t is { Kind: "ListItem" } && _turned.TryGetValue(Place(list), out Turned owner)) owner.Sure = false;
+        bool row = false;
+        if (_last is { Kind: "ComboBox" } list && t is { Kind: "ListItem" })
+        {
+            row = !_before.Contains(Permit.Same(t));   // сама строка не настройка: отчитываемся о списке
+            if (_turned.TryGetValue(Place(list), out Turned owner)) owner.Sure = false;
+        }
         (_last, _before) = (t, _rows);
-        if (t == null) return;
+        if (t == null || row) return;
         // Нажатие на раздел ещё не означает, что страница сменилась.
         if (_grave && Permit.Section(t) && Permit.Tuner(t.Program)) _opening = (_page, false);
         if (!Permit.Turns(t) || was == "") return;
@@ -383,6 +390,7 @@ public sealed class Work
                 throw new StopException("Не вижу в меню панели задач пункта «Поиск → Скрыто». Дальше нужен ты.");
             view.Step = _step = Step.Start;
         }
+        Permit.Fold(view);
         if (checking && view.Exe == "") return view;   // окно не прочли: запрет страницы и прежние значения остаются
         // До Expected промежуточный вид не подтверждает ни переход, ни новое значение.
         if (!checking && Permit.Tuner(view.Exe))
@@ -475,7 +483,7 @@ public sealed class Work
                 string address = Reach.Address(call.Text("url"), _task);
                 return Refused(Permit.Site(_task, address, _seen), null, "") ?? Opened(_room.Site(address));
             case "open_settings":
-                List<Section> pages = Sections.Find(call.Text("page"), out bool sure);
+                List<Section> pages = Sections.Here(call.Text("page"), out bool sure);
                 if (pages.Count == 0) return "такой страницы не нашёл. Назови одну из этих, слово в слово: " + Sections.Common;
                 if (pages.Count > 1 || !sure) return "не уверен, какая нужна, назови точно: " + string.Join("; ", pages.Select(p => $"{p.Name} ({p.Words[0]})")) + ". Нужной здесь нет, тогда из этих: " + Sections.Common;
                 string tuned = Opened(_room.Tune(pages[0]));
@@ -483,6 +491,7 @@ public sealed class Work
                 _grave |= pages[0].Grave;
                 _opening = (_page, pages[0].Grave);
                 _asked = pages[0].Name;
+                if (Sections.Inside(pages[0].Address, Sections.Build) is { Length: > 0 } inside) return $"{Done}. Открылась общая страница: теперь открой «{inside}» внутри неё";
                 return pages[0].Grave ? "открыл. На этой странице нажимает только человек: найди нужное место и вызови human" : Done;
             case "switch_to": return Opened(_room.Take(call.Text("name")));
             case "wait":
@@ -520,7 +529,8 @@ public sealed class Work
                 Verdict verdict = Permit.Click(view, now, _room.Screen, twice);
                 // Щёлкаем в середину, а там бывает другая кнопка: например, внутри строки списка или текста страницы.
                 var middle = new Point(now.Box.Left + now.Box.Width / 2, now.Box.Top + now.Box.Height / 2);
-                Thing? over = _room.Under(middle);
+                Thing? Top() => _room.Under(middle) is { } top && !Permit.Face(now, top) ? top : null;
+                Thing? over = Top();
                 if (Repeat(now, twice) || Repeat(over, twice)) return "Повторно не нажимаю. Проверь состояние на экране.";
                 verdict = Permit.Atop(view, now, over, verdict, _room.Screen, twice);
                 if (Refused(verdict, now.Box, $"Нажать сюда? Программа не говорит, что это: {Words(now.Kind)} без названия.") is { } no) return no;
@@ -529,7 +539,7 @@ public sealed class Work
                 {
                     Thing? again = _room.Again(thing);
                     if (again == null || !SameThing(expected, again)) return false;
-                    Thing? top = _room.Under(middle);
+                    Thing? top = Top();
                     return over == null ? top == null : top != null && SameThing(over, top);
                 }
                 if (verdict.Ruling == Ruling.Ask && !StillHere(now))
@@ -720,7 +730,7 @@ public sealed class Work
             text = split == text.Length ? "Текущий вид выше." : "Продолжение текущего вида выше:\n" + text.Substring(split);
         }
         if (view.Last is { } last && Permit.ManualState(last) is { Length: > 0 } was
-            && view.Things.FirstOrDefault(t => t.Id == last.Id && Permit.ManualState(t) != "") is { } current && State(current) != was)
+            && view.Things.FirstOrDefault(t => Permit.ManualState(t) != "" && Permit.Spot(t) == Permit.Spot(last)) is { } current && State(current) != was)
             note += $"После нажатия «{last.Name}» было {was}, стало {State(current)}. «{current.Name}» вернёт прежнее состояние, не нажимай. Если это цель, вызови done.\n";
         text = note + text;
         talk.Add(new Seen

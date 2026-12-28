@@ -20,6 +20,7 @@
     <Compile Include="../terminal/*.cs" Exclude="../terminal/Program.cs" LinkBase="terminal" />
     <Compile Include="../terminal/malysh/*.cs" LinkBase="malysh" />
     <None Update="ambiguity/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="nadpisi/*.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="labels/*.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="frazy.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../terminal/malysh/nastrojki.txt" LogicalName="nastrojki.txt" />

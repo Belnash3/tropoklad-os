@@ -1,0 +1,120 @@
++ df -h
++ findmnt -J
++ pacman -Q
++ lspci -v
++ loginctl list-sessions --no-legend
++ pacman -Qs pipewire
++ pacman -Qdt
++ loginctl list-users
++ uname -a
++ lsblk -J
++ pacman -Qi linux
++ free -h
++ ip -s link
++ systemctl is-active cups
++ timedatectl
++ swapon --show --bytes
++ lsblk -f
++ uname --kernel-release
++ free -ht
++ bluetoothctl list
++ df -i
++ loginctl list-seats
++ findmnt -o TARGET,SOURCE,FSTYPE
++ uname -sr
++ lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
++ systemctl list-unit-files
++ ip addr
++ pacman -Qet
++ pacman -Qe
++ systemctl status cups
++ pacman -Qm
++ systemctl list-units
++ uname -m
++ lspci -nnk
++ df
++ lsusb
++ swapon --show --noheadings
++ ls -la /etc
++ lsblk --fs
++ nmcli connection show --active
++ nmcli general status
++ pacman -Qoq /usr/bin/bash
++ journalctl -u cups.service --no-pager
++ pacman -Qmq
++ pacman -Qn
++ lsusb -v
++ lsblk -b
++ lscpu
++ timedatectl show
++ cat /etc/hosts
++ ip -6 route
++ systemctl list-timers
++ pacman -Qu
++ sensors
++ lscpu -e
++ systemctl status
++ lsblk -a
++ pacman -Qii bash
++ lsblk -l
++ pacman -Q linux
+- uptime --foo
+- df -h | id
+- nmcli --show-sec device
+- ip route del default
+- swapon --show /dev/sda
+- timedatectl set-time 10:00
+- systemctl show cups
+- bluetoothctl pair AA:BB
+- pacman -Qk --check
+- swapon --show --all
+- uname -r;reboot
+- journalctl -u cups --rotate
+- lsblk -f -f
+- UNAME -r
+- systemctl restart cups
+- journalctl -b
+- nmcli --show-secrets connection show
+- pacman -Qkk linux
+- pacman -Qp /tmp/a
+- lsblk -F
+- bluetoothctl connect AA:BB
+- history
+- journalctl --unit=sshd --file=/tmp/a
+- ip -br addr flush dev lo
+- nmcli -s device show
+- sensors -c /tmp/x
+- ip -batch=/tmp/a
+- findmnt --tab-file=/etc/shadow
+- nmcli connection modify a b c
+- pacman -Qb/tmp
+- journalctl -u cups -n 1 -n 2000
+- journalctl
+- df -h $HOME
+- lsblk -f -- /etc/shadow
+- pacman -Q --conf=/tmp/x
+- nmcli device connect eth0
+- localectl set-locale LANG=C
+- nmcli radio wifi off
+- df -h <x
+- systemctl enable --now cups
+- pacman -QqS linux
+- uptime -p | cat
+- df -h; reboot
+- timedatectl set-ntp true
+- lsblk -fo NAME,BOGUS
+- lsblk --output-all
+- ip -b /tmp/x
+- ip link set lo down
+- df -h >>out
+- journalctl -u cups -n 1001
+- lscpu -s/tmp
+- systemctl set-property cups CPUWeight=1
+- timedatectl set-timezone UTC
+- systemctl daemon-reload
+- cat /etc/shadow
+- ip address delete 1.2.3.4 dev lo
+- swapon -a
+- lsusb -D /tmp/x
+- systemctl show -p Environment cups
+- swapon --show --discard

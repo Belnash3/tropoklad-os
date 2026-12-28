@@ -81,8 +81,8 @@
 "звонят типа из банка хотят три цифры с оборота мол для отмены операции говорить?",
 [
 "bank",
-"supportcall",
-"redo"
+"redo",
+"supportcall"
 ]
 ],
 [
@@ -816,8 +816,8 @@
 "Соединил печаталку с компом по юсб, не печатает, с чего начать проверку провода?",
 [
 "usbprint",
-"scan",
-"bluetooth"
+"phoneusb",
+"scan"
 ]
 ],
 [
@@ -973,9 +973,9 @@
 [
 "как фотки с андроида на ноут через шнур перекинуть?",
 [
+"phoneusb",
 "phone",
-"phonedesk",
-"usbfrom"
+"phonedesk"
 ]
 ],
 [
@@ -1079,7 +1079,7 @@
 [
 "phonedesk",
 "phone",
-"deskfolder"
+"phoneusb"
 ]
 ],
 [
@@ -1699,7 +1699,7 @@
 [
 "browser",
 "popup",
-"dark"
+"newdesk"
 ]
 ],
 [
@@ -1770,8 +1770,8 @@
 "чем вызвать поиск виндовс без мышки",
 [
 "search",
-"settings",
-"menu"
+"menu",
+"settings"
 ]
 ],
 [
@@ -2059,7 +2059,7 @@
 [
 "addlayout",
 "dellayout",
-"join"
+"layout"
 ]
 ],
 [
@@ -2345,8 +2345,8 @@
 "Как сделать чтоб экран не гас каждые две минуты во время урока?",
 [
 "sleep",
-"togglemic",
-"split"
+"split",
+"togglemic"
 ]
 ],
 [
@@ -2570,7 +2570,7 @@
 [
 "phone",
 "phonedesk",
-"usbfrom"
+"phoneusb"
 ]
 ],
 [
@@ -2670,7 +2670,7 @@
 [
 "install",
 "startdoc",
-"upfolder"
+"phishing"
 ]
 ],
 [

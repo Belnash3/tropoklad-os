@@ -22,6 +22,9 @@ def confirm(key):
 
 def accept(key):
     from . import desk
+    if not isinstance(key, str) or key not in catalog():
+        from ..actions import UPDATE
+        return desk.Result(UPDATE, False)
     return desk.do([tuple(catalog()[key]['call'])], '')
 
 

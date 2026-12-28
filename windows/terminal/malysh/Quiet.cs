@@ -75,7 +75,9 @@ sealed partial class Room
         for (int i = 0; i < 5 && hit != null; i++, hit = TreeWalker.ControlViewWalker.GetParent(hit))
         {
             if (Automation.Compare(target, hit)) return true;
-            if (hit.Current.ControlType != ControlType.Text && hit.Current.ControlType != ControlType.Image) break;
+            // В «Параметрах» Windows 10 сверху закрытого списка лежит выбранная строка.
+            bool face = hit.Current.ControlType == ControlType.ListItem && target.Current.ControlType == ControlType.ComboBox;
+            if (!face && hit.Current.ControlType != ControlType.Text && hit.Current.ControlType != ControlType.Image) break;
         }
         return false;
     }

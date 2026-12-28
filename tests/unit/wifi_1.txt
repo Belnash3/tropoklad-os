@@ -1,0 +1,40 @@
+NetworkManager|device (wlan0): Activation: starting connection '«Личный профиль»' (uuid)
+NetworkManager|device (wlan0): Activation: (wifi) access point '«Дом: Коли 5G»' has security, but secrets are required.
+NetworkManager|Config: added 'ssid' value '«Дом: Коли 5G»'
+NetworkManager|device (wlan0): supplicant interface state: scanning -> authenticating
+NetworkManager|device (wlan0): Activation: successful, device activated.
+NetworkManager|policy: set '«Личный профиль»' (wlan0) as default for IPv4 routing and DNS
+NetworkManager|device (wlan1): Activation: (wifi) connection '«Кофе (двор)»' requires no security.
+NetworkManager|device (wlan1): Activation: (wifi) association took too long, failing activation
+NetworkManager|device (wlan1): state change: config -> failed (reason 'ssid-not-found')
+NetworkManager|device (wlan1): Activation: failed for connection '«Старый офис»'
+NetworkManager|audit: op="connection-activate" name="«Личный профиль»" result="success"
+NetworkManager|device (wlan0): Activation: (wifi) access point '«Чужая сеть»' has security, and secrets exist.
+NetworkManager|device (wlan0): no secrets: No agents were available for this request.
+NetworkManager|device (wlan0): state change: need-auth -> failed (reason 'no-secrets')
+wpa_supplicant|wlan0: Trying to associate with «02:ac:00:01:a2:03» (SSID='«Дом: Коли 5G»' freq=5180 MHz)
+wpa_supplicant|wlan0: Associated with «02:ac:00:01:a2:03»
+wpa_supplicant|wlan0: WPA: Key negotiation completed with «02:ac:00:01:a2:03» [PTK=CCMP GTK=CCMP]
+wpa_supplicant|wlan0: CTRL-EVENT-CONNECTED - Connection to «02:ac:00:01:a2:03» completed [id=0 id_str=]
+wpa_supplicant|wlan0: CTRL-EVENT-DISCONNECTED bssid=«02:ac:00:01:a2:03» reason=3 locally_generated=1
+wpa_supplicant|wlan1: Trying to authenticate with «FA:CE:12:33:02:FF» (SSID='«Кофе (двор)»' freq=2412 MHz)
+wpa_supplicant|wlan1: WPA: 4-Way Handshake failed - pre-shared key may be incorrect
+wpa_supplicant|wlan1: CTRL-EVENT-SSID-TEMP-DISABLED id=1 ssid="«Офис: 2»" auth_failures=1 duration=10 reason=WRONG_KEY
+wpa_supplicant|wlan1: CTRL-EVENT-SSID-REENABLED id=1 ssid="«Офис: 2»"
+wpa_supplicant|wlan1: CTRL-EVENT-NETWORK-NOT-FOUND
+wpa_supplicant|wlan0: SME: Trying to authenticate (SSID='«error wifi»' freq=2462 MHz)
+wpa_supplicant|wlan0: CTRL-EVENT-SCAN-FAILED ret=-16 retry=1
+iwd|station: Network «Дом: Коли 5G» not found
+iwd|event: connect-info, ssid=«Кофе (двор)», bss=«02:00:00:00:00:09», signal=-51
+iwd|event: state, old: disconnected, new: connecting
+iwd|event: connect-failed, status: 15
+iwd|event: disconnect-info, reason: 4
+iwd|wlan1: SSID: «Лесная станция»
+iwd|wlan1: SSID: «Студия "А"», security: psk
+iwd|wlan0: ssid=«Тихий» reason=timeout
+iwd|wlan0: BSS «02:3B:11:AC:DE:10» lost
+iwd|wlan0: scanning for hidden network
+iwd|event: connect-info, ssid="", bss=«02:3B:11:AC:DE:10»
+iwd|wlan1: authentication error on wifi interface
+iwd|wlan1: association with «02:3B:11:AC:DE:10» timed out
+iwd|wlan1: No available networks

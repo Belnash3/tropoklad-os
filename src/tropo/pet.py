@@ -66,10 +66,7 @@ def _placed(steps: list) -> tuple[str, str]:
 
 def _made(steps: list) -> str:
     """Что сделано, а не что просили: «Готово: принтер не печатает» читается наоборот."""
-    try:
-        said = "; ".join(actions.describe(name, args, tech=False) for name, args in steps)
-    except KeyError:                           # действие из прошлой версии
-        said = ""
+    said = "; ".join(actions.saved_description(n, a, tech=False) for n, a in steps) if any(n for n, _ in steps) else ""
     return f"Готово: {said}" if said else "Готово"
 
 
@@ -82,7 +79,7 @@ def _joy(now: float) -> dict | None:
         return None
     if not row or row["status"] != "done" or now - row["at"] > 2 * 3600 or not now - ended < JOY:
         return None
-    steps = json.loads(row["steps"])
+    steps = actions.saved(row)
     name, package = _placed(steps)
     return {"state": "happy", "text": _short("Поставил: " + name if name else _made(steps)), "until": ended + JOY,
             "id": row["id"], "open": package}

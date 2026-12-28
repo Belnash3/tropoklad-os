@@ -28,6 +28,15 @@ static class LanguageData
         poist tyhjenn pyyhi osta maksa lahet alusta asennuksen palaut nollaa
         hapus bersih belikan bayar kirim copot xoa mua thanhtoan salji izbri uklon iztrii iztriy platit";
 
+    // «Удалить» и «удалить программу» на других языках: такое нажимает только человек. Без диакритики, начала слов.
+    // Похожих на чужие мирные слова здесь нет: cancell это и английское cancelled, поэтому оно ниже целым словом.
+    public const string Erase = @"
+        losch loesch entfern deinstal desinstal disinstal dezinstal odinstal avinstal afinstal uninstal elimin borra suprim supprim effac rimuov exclui apaga
+        usun skasuj wymaz silme silin kaldir verwijder odstran smaz vymaz zmaz sterg torol torles eltavolit radera borttag slett slet fjern poist hapus obrisi izbris ukloni
+        видалит видален вилуч стерти изтри изтрий премахн избриш избрис обриш выдаліц";
+    public const string EraseWords = "sil wis wissen cancella cancellare xoa stergere";
+    public const string EraseSigns = "删除 刪除 移除 卸载 卸載 解除安裝 削除 アンインストール 삭제 제거 حذف إزالة διαγραφ απεγκατ מחק מחיקה हटा";
+
     public const string RiskWords = "beli sil compre wis repor koop ode odemek";
 
     // Служебные слова, частые команды и пункты меню. Совпадение целого слова.

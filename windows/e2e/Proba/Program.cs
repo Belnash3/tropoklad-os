@@ -26,8 +26,8 @@ sealed class Silence : IScreen
 
 static class Program
 {
-    static readonly string Folder = Path.Combine(Path.GetTempPath(), "Poligon-" + Guid.NewGuid());
-    static readonly string Exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Poligon.exe");
+    internal static readonly string Folder = Path.Combine(Path.GetTempPath(), "Poligon-" + Guid.NewGuid());
+    internal static readonly string Exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Poligon.exe");
     static readonly List<string> failed = new();
     static string pictures = Environment.CurrentDirectory;
     static int count;
@@ -36,6 +36,8 @@ static class Program
     static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        if (args.Contains("--nastrojki")) return Nastrojki.Run();
+        if (args.Contains("--ramka")) return Ramka.Run();
         Directory.CreateDirectory(Folder);
         if (args.Length > 0) pictures = Path.GetFullPath(args[0]);
         try
@@ -153,10 +155,10 @@ static class Program
         }
     }
 
-    static Process Start(string exe, string mode, string log) =>
+    internal static Process Start(string exe, string mode, string log) =>
         Process.Start(new ProcessStartInfo(exe, $"{mode} \"{log}\"") { UseShellExecute = false });
 
-    static void WaitFor(Process process, string log, string line)
+    internal static void WaitFor(Process process, string log, string line)
     {
         for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 10000; Thread.Sleep(40))
         {
@@ -172,14 +174,14 @@ static class Program
         throw new Exception("Не дождался события «" + line + "»");
     }
 
-    static void Close(Process process)
+    internal static void Close(Process process)
     {
         if (process.HasExited) return;
         process.Kill();
         process.WaitForExit(3000);
     }
 
-    static void Capture(string name)
+    internal static void Capture(string name)
     {
         try
         {

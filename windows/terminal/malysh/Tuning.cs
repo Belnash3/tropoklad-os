@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -43,10 +44,30 @@ public static partial class Permit
     internal static string ManualState(Thing t) => Tuner(t.Program) && t.Kind == "Button" && t.Id.IndexOf("ManualToggle", StringComparison.OrdinalIgnoreCase) >= 0
         ? t.Name.Trim().ToLowerInvariant() switch
         {
-            "выключить сейчас" or "turn off now" => "включено",
+            "выключить сейчас" or "отключить сейчас" or "turn off now" => "включено",
             "включить сейчас" or "turn on now" => "выключено",
             _ => "",
         } : "";
+
+    /// <summary>Место кнопки. В Windows 10 «включить» и «выключить» это две разные кнопки на одном месте.</summary>
+    internal static string Spot(Thing t) => ManualState(t) == "" ? t.Id : Regex.Replace(t.Id, "(?<=ManualToggle)(?:On|Off)(?=_|$)", "", Any);
+
+    /// <summary>В Windows 10 закрытый список показывает выбранную строку отдельной кнопкой. Щелчок по ней раскрывает сам список.</summary>
+    internal static bool Face(Thing list, Thing t) => list.Kind == "ComboBox" && t.Kind == "ListItem" && t.On && !t.Id.StartsWith("S", StringComparison.Ordinal) && Tuner(list.Program) && Tuner(t.Program)
+        && Rectangle.Inflate(list.Box, 2, 2).Contains(t.Box);
+
+    /// <summary>Выбранную строку закрытого списка показываем как его значение, а не как отдельное место.</summary>
+    internal static void Fold(View view)
+    {
+        if (!Tuner(view.Exe)) return;
+        foreach (Thing list in view.Things.Where(t => t.Kind == "ComboBox").ToList())
+        {
+            List<Thing> faces = view.Things.Where(t => Face(list, t)).ToList();
+            if (faces.Count != 1) continue;
+            if (list.Text.Trim() == "") list.Text = faces[0].Name;
+            view.Things.Remove(faces[0]);
+        }
+    }
 
     /// <summary>Меняет ли это саму Windows: такое запоминаем, чтобы сказать человеку, что было и что стало.</summary>
     public static bool Turns(Thing t) => Tuner(t.Program) && !Section(t) && (Knob(t) || ManualState(t) != "");
@@ -57,7 +78,8 @@ public static partial class Permit
         if (Grave.IsMatch(t.Id) || Fresh.IsMatch(t.Id) && Tuner(t.Program)) return Verdict.No($"«{Short(t.Name)}» в окне «{Text.Settings}» меняешь только ты.");
         // Имя с «разрешить» у звука уведомлений ничего страшного не значит: переключателю обычной страницы верим по внутреннему имени.
         if (!view.Grave && Plain(t.Id) && Knob(t)) return Verdict.Go;
-        if (Human.IsMatch(t.Name) || Secret.IsMatch(t.Name) || Agent.IsMatch(t.Name)) return Verdict.No($"«{Short(t.Name)}» нажимаешь только ты.");
+        // «Завершение работы» в списке «Что делает кнопка питания» ничего не выключает: это значение настройки.
+        if (Human.IsMatch(t.Name) || Secret.IsMatch(t.Name) || Agent.IsMatch(t.Name) || PowersOff(t.Name) == Ruling.No && !Section(t) && ManualState(t) == "" && !Unplugs.IsMatch(t.Name) && (view.Grave || !Row(view, t))) return Verdict.No($"«{Short(t.Name)}» нажимаешь только ты.");
         if (Section(t) || t.Kind == "Edit" && Seek.IsMatch(t.Name)) return Verdict.Go;
         if (!view.Grave && (Plain(t.Id) && Passage.IsMatch(t.Id) && !Out.IsMatch(t.Id) || Row(view, t))) return Verdict.Go;
         if (Shown(view)) return Verdict.No($"На этой странице окна «{Text.Settings}» я только показываю. Нажмёшь ты.");

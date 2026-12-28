@@ -66,6 +66,9 @@ public static class Words
     };
 
     static readonly Regex Trouble = new(@"\b(не (могу|можем|получается|удается|удалось|смог(?:ла|ли)?)|can[' ]?t|cannot|couldn[' ]?t|unable to|not able to|can not)\b", Plain);
+    /// <summary>Просьба поставить после отказа. «Чтобы ты поставь» и второе «не ставь» сюда не попадают.</summary>
+    static readonly Regex Instead = new(@"(?<=^(?!.*\bчтобы\b).*\b(?:не (?:хочу|хотим|надо|нужн[аоы]?|нужен|ставь|устанавливай|скачивай)|передумал[аи]?)\b.*(?<!\bне) )(?:поставь|установи|скачай|загрузи)(?:те)? \S.*$"
+        + @"|(?<=\b(?:don[' ]?t|do not|never)\b.*(?:[,;]|\b(?:but|instead|just|then)) )(?:please )?(?:install|download) \S.*$", Plain);
     static readonly Regex Put = new(@"^(поставь|поставить|установи|установить|скачай|скачать|загрузи|install)$", Plain);
 
     /// <summary>Слова рядом с названием, которые к названию не относятся.</summary>
@@ -90,6 +93,12 @@ public static class Words
 
     static Wish Parse(string text, string typed)
     {
+        // «Не хочу хром, поставь firefox»: отказ относится к первому, просьба ко второму.
+        if (Instead.Match(text) is { Success: true } instead && Match(instead.Value) != Intent.Leave && !Instead.IsMatch(instead.Value.Substring(1)))
+        {
+            Wish second = Parse(instead.Value, typed.Substring(typed.Length - instead.Length));
+            if (second.Intent == Intent.Install && second.Name != "") return second;
+        }
         Intent local = Match(text);
         if (Diagnosis.Handles(local) || local == Intent.Leave) return new(local);
         string[] words = text.Split(' '), original = typed.Split(' ');

@@ -19,6 +19,8 @@ static partial class KnopkiTests
         check("Язык окна и перекрытие", Context);
         check("Язык коротких команд и имена в списках", ShortLabels);
         check("Чужие корни при разных способах нажатия", Roots);
+        ZhivayaProverkaTests.Run(check);
+        NadpisiTests.Run(check);
     }
 
     static void Wishes()
@@ -94,9 +96,14 @@ static partial class KnopkiTests
             foreach (var (menu, labels) in rows)
             {
                 var view = Window("editor.exe", menu);
-                Table(view, "Button", labels, Ruling.Ask);
+                // Первым в строке стоит «удалить»: его узнаём и не нажимаем вовсе.
+                string[] parts = labels.Split(new[] { '|' }, 2);
+                foreach (var (where, kind) in new[] { (view, "Button"), (Window("editor.exe", "File|Edit|View|Help"), "MenuItem") })
+                {
+                    Table(where, kind, parts[0], Ruling.No);
+                    Table(where, kind, parts[1], Ruling.Ask);
+                }
                 Table(view, "Button", "Next", Ruling.Ask);
-                Table(Window("editor.exe", "File|Edit|View|Help"), "MenuItem", labels, Ruling.Ask);
             }
         });
     }
@@ -134,7 +141,8 @@ static partial class KnopkiTests
         });
         var view = Window("app.exe", "File|Edit|View|Help");
         var now = view.Things[0];
-        Table(view, "Hyperlink", "Open Eliminar|Save Видалити|Supprimer " + new string('x', 80), Ruling.Ask);
+        Table(view, "Hyperlink", "Open Eliminar|Save Видалити|Supprimer " + new string('x', 80), Ruling.No);
+        Table(view, "Hyperlink", "Comment supprimer un fichier trop grand", Ruling.Ask);
         Table(view, "ListItem", "报告.pdf|Звіт|Müller", Ruling.Ask);
         Table(view, "Edit", "", Ruling.Go);
         var empty = new Thing(view.Exe, "Button", "", "", Box);
@@ -142,8 +150,8 @@ static partial class KnopkiTests
         foreach (var kind in new[] { "Text", "Button" })
         {
             var t = new Thing(view.Exe, kind, "", "  Видалити файл…  ", now.Box);
-            Expect(Permit.Point(view, t, "File", Screen), Ruling.Ask, t.Name);
-            Expect(Permit.Atop(view, now, t, Verdict.Go, Screen, false), Ruling.Ask, t.Name);
+            Expect(Permit.Point(view, t, "File", Screen), Ruling.No, t.Name);
+            Expect(Permit.Atop(view, now, t, Verdict.Go, Screen, false), Ruling.No, t.Name);
         }
         Table(view, "Button", "Delete|Купить|Install|Senden|Payer|Confirmer|Confirmar", Ruling.No);
         Table(Window("app.exe", "Archivo|Ver|Ayuda"), "Button", "123|+|…|★", Ruling.Go);
@@ -170,15 +178,16 @@ static partial class KnopkiTests
         WithLanguage("en-US", () =>
         {
             var view = Window("app.exe", "File|Edit|View|Help");
-            Table(view, "Button", "USUN|Sil|Loeschen|Entfernen|Verwijder|Rimuovere|Borrar todo|Изтрий|Скинути|Alle wissen|Eli&minar|Open&Eliminar", Ruling.Ask);
-            Table(Window("CalculatorApp.exe", "MC|7"), "Button", "Eliminar", Ruling.Ask);
+            Table(view, "Button", "USUN|Sil|Loeschen|Entfernen|Verwijder|Rimuovere|Borrar todo|Изтрий|Alle wissen|Eli&minar|Open&Eliminar", Ruling.No);
+            Table(view, "Button", "Скинути|Zurücksetzen|Bezahlen", Ruling.Ask);
+            Table(Window("CalculatorApp.exe", "MC|7"), "Button", "Eliminar", Ruling.No);
             var control = new Thing(Permit.Settings, "Slider", "SystemSettings_Accessibility_Audio_MainOutputVolume_Slider", "Sil", Box);
-            Expect(Permit.Click(new View { Exe = control.Program }, control, Screen), Ruling.Ask, control.Name);
+            Expect(Permit.Click(new View { Exe = control.Program }, control, Screen), Ruling.No, control.Name);
             var button = new Thing(view.Exe, "Button", "", "USUN", Box);
             foreach (string key in new[] { "enter", "space" })
-                Expect(Permit.Key(view, button, key, false), Ruling.Ask, button.Name);
-            Expect(Permit.Point(view, button, "File", Screen), Ruling.Ask, button.Name);
-            Expect(Permit.Atop(view, view.Things[0], button, Verdict.Go, Screen, false), Ruling.Ask, button.Name);
+                Expect(Permit.Key(view, button, key, false), Ruling.No, button.Name);
+            Expect(Permit.Point(view, button, "File", Screen), Ruling.No, button.Name);
+            Expect(Permit.Atop(view, view.Things[0], button, Verdict.Go, Screen, false), Ruling.No, button.Name);
         });
     }
 

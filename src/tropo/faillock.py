@@ -40,7 +40,7 @@ TALLY = Path('/run/faillock')
 FAILLOCK = '/usr/bin/faillock'
 LIMIT = 64 * 1024
 # Штатный Arch pambase 20260616-1. Незнакомы PAM-стек или аргументы модуля — не делаем выводов о блокировке.
-POLKIT_AUTH = ('auth include system-auth',)
+SERVICE_AUTH = ('auth include system-auth',)
 SYSTEM_AUTH = (
     'auth required pam_faillock.so preauth',
     '-auth [success=2 default=ignore] pam_systemd_home.so',
@@ -75,7 +75,8 @@ def _auth(name: str) -> tuple[str, ...]:
             text = _read(directory / name)
         except FileNotFoundError:
             continue
-        return tuple(' '.join(line.split()) for line in _lines(text) if line.split()[0] in ('auth', '-auth'))
+        return tuple(' '.join(line.split()) for line in _lines(text)
+                     if line.split()[0].removeprefix('-') not in ('account', 'password', 'session'))
     raise FileNotFoundError(name)
 
 
@@ -132,7 +133,7 @@ def calculate(times: list[int], policy: Policy, now: int) -> LockState | None:
     return LockState(failures, policy.deny, policy.unlock_time, until)
 
 
-def state() -> LockState | None:
+def state(*, sudo: bool = False) -> LockState | None:
     """Состояние только собственного обычного пользователя; None — не знаем. Один вызов faillock, без --reset."""
     try:
         uid = os.getuid()
@@ -144,7 +145,7 @@ def state() -> LockState | None:
         if not any(len(parts) == 7 and parts[0] == user and parts[2] == str(uid)
                    for parts in (line.split(':') for line in _read(PASSWD).splitlines())):
             return None  # не предполагаем, как работает централизованная учётная запись
-        if _auth('polkit-1') != POLKIT_AUTH or _auth('system-auth') != SYSTEM_AUTH:
+        if _auth('sudo' if sudo else 'polkit-1') != SERVICE_AUTH or _auth('system-auth') != SYSTEM_AUTH:
             return None
         policy = parse_policy(_read(CONF))
         if policy is None:
@@ -161,7 +162,7 @@ def state() -> LockState | None:
                 or stat.S_IMODE(info.st_mode) != 0o660):
             return None
         out = subprocess.run([FAILLOCK, '--user', user], env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'},
-                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1, check=False)
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=.08 if sudo else 1, check=False)
         if out.returncode != 0 or out.stderr or len(out.stdout) > LIMIT:
             return None
         times = parse_tally(out.stdout, user)

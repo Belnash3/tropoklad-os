@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import engine, journal
-from .actions import ALL, Refused, describe
+from .actions import ALL, UPDATE, Refused, describe
 from .base import ETC, SHARE, TropoError, sh
 
 # Приколюшку читают и принимают люди, поэтому ей можно больше, чем нейросети, но не команды.
@@ -56,6 +56,8 @@ def parse(path: Path) -> Tweak:
     for i, s in enumerate(d["step"], 1):
         s = dict(s)
         act = str(s.pop("action", ""))
+        if act and act not in ALL:
+            raise TropoError(f"{path.name}: шаг {i}. {UPDATE}")
         if act not in ALLOWED:
             raise TropoError(f"{path.name}: шаг {i}: action бывает {', '.join(sorted(ALLOWED))}")
         need = {p for p in ALL[act].params if not (act == "write_config" and p == "unit")}

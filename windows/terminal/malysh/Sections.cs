@@ -43,7 +43,7 @@ public static class Sections
     public static IReadOnlyList<Section> All => List.Value;
 
     /// <summary>Обычные страницы одной строкой: если по словам не нашлось, нейросеть выберет отсюда.</summary>
-    public static string Common => string.Join(", ", All.Where(s => s.Address.IndexOf('-') < 0 ? !Regex.IsMatch(s.Address, "^(?:quietmoments|deviceusage|controlcenter|appsforwebsites)") : Often.Contains(s.Address)).Select(s => s.Name).Distinct());
+    public static string Common => string.Join(", ", All.Where(s => Fits(s.Address, Build)).Where(s => s.Address.IndexOf('-') < 0 ? !Regex.IsMatch(s.Address, "^(?:quietmoments|deviceusage|controlcenter|appsforwebsites)") : Often.Contains(s.Address)).Select(s => s.Name).Distinct());
 
     static readonly HashSet<string> Often = new() { "personalization-background", "personalization-colors", "personalization-start", "network-wifi", "network-status", "network-airplanemode", "network-mobilehotspot", "devices-touchpad", "easeofaccess-display", "easeofaccess-mousepointer", "gaming-gamemode" };
 
@@ -56,6 +56,28 @@ public static class Sections
         "mobile-devices", "sound-defaultinputproperties", "sound-defaultoutputproperties",
         "energyrecommendations", "presence", "storagerecommendations"
     };
+
+    internal static int Build = Environment.OSVersion.Version.Build;
+
+    /// <summary>Есть ли страница в этой Windows. Чего нет, того не предлагаем: вместо неё открылась бы главная.</summary>
+    internal static bool Fits(string address, int build) => address switch
+    {
+        "tabletmode" => build < 22000,
+        "energyrecommendations" or "presence" => build >= 22624,
+        "easeofaccess-hearingaids" => build >= 26100,
+        _ => build >= 22000 || !Only11.Contains(address),
+    };
+
+    /// <summary>В Windows 11 этот адрес открывает общую страницу, до нужной ещё одно нажатие.</summary>
+    internal static string Inside(string address, int build) => address == "display-advanced" && build >= 22000 ? "Расширенный дисплей" : "";
+
+    /// <summary>То же, что Find, но только из страниц этой Windows. Лучшей здесь нет: остальные годятся лишь на выбор.</summary>
+    internal static List<Section> Here(string wish, out bool sure)
+    {
+        List<Section> found = Find(wish, out sure), here = found.Where(s => Fits(s.Address, Build)).ToList();
+        sure &= here.Count == found.Count;
+        return here;
+    }
 
     /// <summary>Страница и её слова, разобранные один раз.</summary>
     sealed class Entry

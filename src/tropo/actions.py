@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import codex, fetch, games, look, pacnew, post, programs, selfupdate, session, snap, upgrade
+from . import codex, diagnostics, fetch, games, look, pacnew, post, programs, selfupdate, session, snap, upgrade
 from .base import DIAGNOSTIC_LIMIT, LIB, Done, Hidden, Refused, TropoError, Unclear, diagnostic_output, sh, write_atomic
 from .health import failed_units, has_route
 
@@ -311,6 +311,8 @@ def check_write(a: Args) -> Args:
     text = a.get("content", "")
     if not text.strip():
         raise Refused("content пустой")
+    if re.search(r"<(?:компьютер|человек(?: \d+)?|домашний путь|сеть(?: \d+)?|точка)>|\[скрыто\]", text):
+        raise Refused("В тексте остались метки скрытых данных. Запись испортит настройки. Измени файл вручную.")
     if len(text) > 64_000:
         raise Refused("content слишком большой")
     # \r и \0 одни программы считают концом строки, другие нет: за ними строку не разглядеть.
@@ -347,13 +349,20 @@ PACMAN = re.compile(r"db\.lck|\b(p?kill|killall|fuser|timeout)\b[^\n;]*\b(pacman
 _SERVICE_DIRS = ("/etc/systemd/system/", "/usr/lib/systemd/system/")
 
 
+def _view_sh(*args: str, errors=True) -> Done:
+    # subprocess ищет программу по переданному PATH. Имена с путём таблица не принимает.
+    if args[0] not in _VIEWS:
+        raise Refused("Неизвестная программа")
+    return sh(*args, timeout=5, env={"PATH": "/usr/bin"}, errors=errors, max_bytes=DIAGNOSTIC_LIMIT)
+
+
 def _unit_files(unit: str) -> list[str]:
     _path({"path": "/etc/systemd/system/" + unit})
     fields = ("FragmentPath", "SourcePath", "DropInPaths")
     refused = Refused("Не удалось проверить файлы службы")
     try:
-        got = sh("systemctl", "show", "--all", "--no-pager", "-p", ",".join(fields), "--", unit,
-                 timeout=5, errors=False, max_bytes=DIAGNOSTIC_LIMIT)
+        got = _view_sh("systemctl", "show", "--all", "--no-pager", "-p", ",".join(fields), "--", unit,
+                       errors=False)
         lines = got.out.removesuffix("\n").split("\n")
         props = dict(line.split("=", 1) for line in lines)
         if not got.ok or len(lines) != 3 or props.keys() != set(fields) or not props["FragmentPath"]:
@@ -393,44 +402,154 @@ def _pinned(path: str):
         raise Refused("Не удалось открыть файл") from error
 
 
+# Короткие флаги без значений (можно склеивать), отдельные ключи, варианты оставшихся слов.
+# Особые аргументы с проверкой значений разбираются ниже.
+_MOUNTS = ("", "/", "/home", "/boot", "/var", "/tmp", "/usr", "/boot/efi")
+_VIEWS = {
+    "lsblk": ("aAbdDfilmnpPrsStJ", "--fs --json --list --bytes --paths --nodeps --noheadings --discard --topology", ("",)),
+    "df": ("ahiHklPT", "--all --human-readable --inodes --local --print-type --total --si", _MOUNTS),
+    "free": ("bhkmgltw", "--human --bytes --mebi --gibi --total --wide --si", ("",)),
+    "uname": ("asnrvmipo", "--all --kernel-name --nodename --kernel-release --kernel-version --machine", ("",)),
+    "lscpu": ("JB", "-e -p -C --json --extended --parse --bytes --caches", ("",)),
+    "findmnt": ("JlrnDbP", "--json --list --raw --noheadings --real --df --bytes", _MOUNTS),
+    "ip": ("", "-br -brief -4 -6 -s -statistics -d -details -o -oneline -j -json",
+           ("a", "addr", "address", "l", "link", "r", "route", "rule", "neigh", "neighbor", "neighbour")),
+    "pacman": ("Qqilkomnedstu", "--owns --query --info --list --check --quiet --foreign --native --explicit --deps "
+               "--search --unrequired --upgrades", ()),
+    "swapon": ("", "--show --bytes --raw --noheadings", ("",)),
+    "systemctl": ("a", "--no-pager --failed --all --plain --legend=no --type=service --type=socket --type=timer "
+                  "--state=running --state=failed --state=active --state=inactive",
+                  ("list-units", "list-unit-files", "list-timers", "list-sockets", "list-jobs", "is-system-running")),
+    "journalctl": ("", "--no-pager -b --boot", ()),
+    "timedatectl": ("", "--no-pager", ("", "status", "show", "timesync-status", "list-timezones")),
+    "localectl": ("", "--no-pager", ("", "status", "list-locales", "list-keymaps")),
+    "bluetoothctl": ("", "", ("show", "list", "devices")),
+    "nmcli": ("", "-t --terse", ("", "device", "device status", "dev", "dev status", "general", "general status",
+                               "device wifi", "dev wifi", "device wifi list", "dev wifi list",
+                               "connection show", "connection show --active", "con show", "con show --active")),
+    "sensors": ("", "-u -j", ("",)),
+    "rfkill": ("", "", ("list",)),
+    "uptime": ("", "-p -s --pretty --since", ("",)),
+    "lspci": ("", "-k -v -n -nn -nnk -knn -t -vnn -vnnk", ("",)),
+    "lsusb": ("", "-t -v", ("",)),
+    "ls": ("", "-l -la", ()),
+    "cat": ("", "", ()),
+}
+
+
+def _view_words(program: str, args: list[str]) -> list[str]:
+    short, options, forms = _VIEWS[program]
+    refused = Refused("Для такой команды нужно run_command")
+    flags, rest = [], []
+    unit = count = ""
+    allowed = options.split()
+    columns = ""
+    if program == "lsblk":
+        columns = "NAME KNAME PATH SIZE TYPE MODEL SERIAL TRAN RM RO ROTA FSTYPE FSVER LABEL UUID PARTUUID MOUNTPOINT MOUNTPOINTS"
+    elif program == "findmnt":
+        columns = "TARGET SOURCE FSTYPE LABEL UUID SIZE USED AVAIL"
+    elif program == "swapon":
+        columns = "NAME TYPE SIZE USED PRIO UUID LABEL"
+    tokens = iter(args)
+    for arg in tokens:
+        if program in ("lsblk", "findmnt") and arg in ("-o", "--output"):
+            arg = "--output=" + next(tokens, "")
+        if program == "journalctl" and arg not in allowed:
+            key, sep, value = arg.partition("=")
+            if not sep and key in ("-u", "--unit", "-n"):
+                value = next(tokens, "")
+            elif not sep or key not in ("--unit", "--lines"):
+                raise refused
+            if key in ("-u", "--unit") and not unit:
+                unit = _unit({"unit": value})
+            elif key in ("-n", "--lines") and not count and re.fullmatch(r"[1-9][0-9]{0,2}|1000", value):
+                count = value
+            else:
+                raise refused
+        elif arg in allowed:
+            flags.append(arg)
+        elif short and arg.startswith("-") and len(arg) > 1 and all(c in short for c in arg[1:]):
+            flags.extend("-" + c for c in arg[1:])
+        elif columns and arg.startswith("--show=" if program == "swapon" else "--output="):
+            key, value = arg.split("=", 1)
+            flags.append(key)
+            if not set(value.split(",")) <= set(columns.split()):
+                raise refused
+        elif program == "findmnt" and arg in ("-T", "--target"):
+            flags.append("--target")
+            rest.append(next(tokens, "?"))
+        else:
+            rest.append(arg)
+            if program in ("ip", "nmcli", "ls"):
+                rest.extend(tokens)
+                break
+    counts = Counter(flags)
+    if any(n > (2 if program == "pacman" and key == "-i" else 1) for key, n in counts.items()):
+        raise refused
+    if program == "pacman":
+        if counts["-Q"] + counts["--query"] != 1 or counts["-k"] + counts["--check"] > 1:
+            raise refused
+        if counts["-o"] or counts["--owns"]:
+            if len(rest) != 1 or not re.fullmatch(r"/usr/bin/[A-Za-z0-9][A-Za-z0-9_.+-]*", rest[0]):
+                raise refused
+        elif not all(PACKAGE.fullmatch(name) for name in rest):
+            raise refused
+    elif program == "swapon" and "--show" not in flags:
+        raise refused
+    elif program == "ip":
+        if not rest or rest[0] not in forms:
+            raise refused
+        tail = rest[2:] if rest[1:2] == ["show"] else rest[1:]
+        if tail and not (len(tail) == 2 and tail[0] == "dev" and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}", tail[1])):
+            raise refused
+    elif program == "systemctl" and " ".join(rest) not in forms:
+        if set(flags) - {"--no-pager"} == {"--failed"} and not rest:
+            return ["--failed"]
+        if set(flags) - {"--no-pager"}:
+            raise refused
+        match rest:
+            case ["status"]:
+                return rest
+            case ["status" | "is-active" | "is-enabled" | "is-failed" | "cat", unit]:
+                return [rest[0], _unit({"unit": unit})]
+            case _:
+                raise refused
+    elif program == "journalctl":
+        if not unit or counts["-b"] + counts["--boot"] > 1:
+            raise refused
+        return ["-u", unit, "-n", count or "40", *(["-b"] if "-b" in flags or "--boot" in flags else [])]
+    elif program == "ls" and len(rest) <= 1 and len(flags) <= 1:
+        path = rest[0] if rest else "/etc"
+        return [*flags, "/etc" if path in ("/etc", "/etc/") else _path({"path": path})]
+    elif program == "cat" and len(rest) == 1:
+        return [check_read({"path": rest[0]})["path"]]
+    elif " ".join(rest) not in forms:
+        raise refused
+    # Параметры монтирования могут содержать пароли.
+    if program == "findmnt" and "--output" not in flags:
+        args.extend(("-o", "TARGET,SOURCE,FSTYPE"))
+    return args
+
+
 def check_view(a: Args) -> Args:
     cmd = a.get("command", "")
-    words = cmd.split() if re.fullmatch(r"[a-zA-Z0-9_./:@ -]{1,512}", cmd) else []
-    if words and words[0] in ("systemctl", "journalctl") and "--no-pager" in words:
-        words.remove("--no-pager")
-    boot = "-b" in words
-    if words and words[0] == "journalctl":
-        if boot:
-            words.remove("-b")
-        if "-n" not in words:
-            words.extend(("-n", "40"))
-    match words:
-        case ["ip", "addr" | "route"] | ["ip", "-br", "addr"] | ["df" | "free", "-h"] | ["lsblk"]:
-            pass
-        case ["systemctl", "status" | "--failed"]:
-            pass
-        case ["systemctl", "status" | "is-active" | "is-enabled" | "cat", unit]:
-            words[-1] = _unit({"unit": unit})
-            if words[1] == "cat":
-                try:
-                    return {"command": " ".join(words), "files": " ".join(_unit_files(words[-1]))}
-                except Refused as error:
-                    raise Hidden(str(error)) from error
-        case ["journalctl", "-u", unit, "-n", count] if re.fullmatch(r"[1-9][0-9]{0,2}|1000", count):
-            words[2] = _unit({"unit": unit})
-            if boot:
-                words.append("-b")
-        case ["ls"] | ["ls", "-l" | "-la"]:
-            words.append("/etc")
-        case ["ls", path] | ["ls", "-l" | "-la", path]:
-            words[-1] = "/etc" if path in ("/etc", "/etc/") else _path({"path": path})
-        case ["cat", path]:
-            words[-1] = check_read({"path": path})["path"]
-        case _:
-            raise Refused("Для такой команды нужно run_command")
+    words = cmd.split() if len(cmd) <= 512 and cmd.isascii() else []
+    if not words or words[0] not in _VIEWS or "--" in words:
+        raise Refused("Для такой команды нужно run_command")
+    punctuation = "_./:@ -" if words[0] in ("ls", "cat") else "_./:@ ,+=-"
+    if not all(c.isalnum() or c in punctuation for c in cmd):
+        raise Refused("Для такой команды нужно run_command")
+    program = words[0]
+    words = [program, *_view_words(program, words[1:])]
     if words[-1].split() != [words[-1]]:
         raise Refused("В пути есть пробелы")
-    return {"command": " ".join(words)}
+    result = {"command": " ".join(words)}
+    if words[:2] == ["systemctl", "cat"]:
+        try:
+            result["files"] = " ".join(_unit_files(words[-1]))
+        except Refused as error:
+            raise Hidden(str(error)) from error
+    return result
 
 
 def _view_files(paths: list[str], headers=False) -> Result:
@@ -442,7 +561,7 @@ def _view_files(paths: list[str], headers=False) -> Result:
             data.extend(stream.read(max(0, DIAGNOSTIC_LIMIT + 1 - len(data))))
         if len(data) > DIAGNOSTIC_LIMIT:
             raise Refused("Файлы слишком большие для просмотра")
-    return Result(True, _cut(post._clean(data.decode(errors="replace"))))
+    return Result(True, _cut(diagnostics.names(post._clean(data.decode(errors="replace")))))
 
 
 def view(a: Args) -> Result:
@@ -452,14 +571,22 @@ def view(a: Args) -> Result:
         return _view_files([_unit_file(p) for p in files.split()], headers=True)
     if args[0] == "cat":
         return _view_files([check_read({"path": args[1]})["path"]])
+    args = diagnostics.prepare(args)
     if args[0] == "ls":
         with _pinned(args[-1]) as link:
-            got = sh(*args[:-1], "-H", link, timeout=5, max_bytes=DIAGNOSTIC_LIMIT)
-            return _res(Done(got.code, post._clean(got.out.replace(link, args[-1]))))
-    if args[0] in ("journalctl", "systemctl"):
-        args.append("--no-pager")
-    got = sh(*args, timeout=5, max_bytes=DIAGNOSTIC_LIMIT)
-    return _res(Done(got.code, post._clean(got.out)))
+            got = _view_sh(*args[:-1], "-H", link)
+            got = Done(got.code, got.out.replace(link, args[-1]))
+    else:
+        if args[0] in ("journalctl", "systemctl", "timedatectl", "localectl") and "--no-pager" not in args:
+            args.append("--no-pager")
+        if args[0] == "journalctl":
+            args.extend(("-o", "json", "--output-fields=MESSAGE,PRIORITY"))
+        if args[:2] == ["systemctl", "status"]:
+            args.append("--lines=0")
+        got = _view_sh(*args)
+        if args[0] == "journalctl":
+            got = Done(got.code, _journal(got.out, diagnostics.network_filter(args[args.index("-u") + 1])))
+    return _res(Done(got.code, diagnostics.output(args, got)))
 
 
 def check_command(a: Args) -> Args:
@@ -504,15 +631,15 @@ _SYSLOG = re.compile(
 )
 
 
-def _messages(raw: str):
+def _messages(raw: str, hide):
     for line in raw.splitlines():
         try:
             record = json.loads(line)
         except (ValueError, RecursionError):
-            yield _SYSLOG.sub("", line)  # собственная диагностика journalctl
+            yield hide(_SYSLOG.sub("", line))  # собственная диагностика journalctl
             continue
         if not isinstance(record, dict):
-            yield line
+            yield hide(line)
             continue
         message = record.get("MESSAGE", "")
         try:
@@ -523,13 +650,13 @@ def _messages(raw: str):
         # Сохраняем и ошибки без слов «error» и «failed», включая продолжение сообщения.
         priority = str(record.get("PRIORITY"))
         prefix = "ERROR: " if priority in ("0", "1", "2", "3") else "WARN: " if priority == "4" else ""
-        for part in str(message).splitlines():
+        for part in hide(str(message)).splitlines():
             yield prefix + _SYSLOG.sub("", part)
 
 
-def _journal(text: str) -> str:
+def _journal(text: str, hide=str) -> str:
     # Строк до сорока, длинную режем с середины: ошибка бывает и в начале, и в конце.
-    lines = Counter(line if len(line) <= 600 else f"{line[:300]} … {line[-300:]}" for line in _messages(text))
+    lines = Counter(line if len(line) <= 600 else f"{line[:300]} … {line[-300:]}" for line in _messages(text, hide))
     return "\n".join(line if count == 1 else f"{line} (×{count})" for line, count in lines.items())
 
 
@@ -537,7 +664,9 @@ def _unit_log(a: Args) -> Result:
     st = sh("systemctl", "status", "--no-pager", "--full", "--lines=0", a["unit"])
     log = sh("journalctl", "--no-pager", "-b", "-u", a["unit"], "-n", "40",
              "-o", "json", "--all", "--output-fields=MESSAGE,PRIORITY")
-    return Result(True, st.out.strip() + "\n--- журнал ---\n" + _journal(log.out))
+    hide = diagnostics.network_filter(a["unit"])
+    text = hide(st.out.strip()) + "\n--- журнал ---\n" + _journal(log.out, hide)
+    return Result(True, diagnostics.names(text))
 
 
 def _read(a: Args) -> Result:
@@ -559,7 +688,8 @@ def _read(a: Args) -> Result:
             # Если дальше есть текст, пробелы попадут в оба края. Сохраняем и их порядок.
             if len(pending) > LIMIT:
                 pending = pending[:LIMIT // 2 + 1] + pending[-LIMIT // 2:]
-    return Result(True, head if len(head) <= LIMIT else head[:LIMIT // 2] + "\n…\n" + tail)
+    out = head if len(head) <= LIMIT else head[:LIMIT // 2] + "\n…\n" + tail
+    return Result(True, diagnostics.names(out))
 
 
 def _disk(_: Args) -> Result:
@@ -1087,6 +1217,8 @@ def steam_result(verified):
 
 def proven(steps: list[tuple[str, Args]]) -> bool | None:
     """True: проверили, так и есть. False: по журналу сделано, а на деле нет. None: проверить нечем."""
+    if unfamiliar(steps):
+        return None
     checks = [PROOF[n](a) for n, a in steps if n in PROOF]
     if all(checks) and steam_plan(steps):
         return games.vulkan32()
@@ -1192,6 +1324,56 @@ def describe(name: str, args: Args, *, tech: bool = True) -> str:
     return act.say.format(**values)
 
 
+OTHER = "шаг из другой версии Tropo"
+UPDATE = f"Это {OTHER}. Чтобы выполнить его, обнови Tropo."
+# check может дописать служебные поля (например, owner), а unit у файлов необязателен.
+REQUIRED = {n: set(act.params) - ({"unit"} if n in ("write_config", "restore_file", "codex") else set())
+            for n, act in ALL.items()}
+SAVED_PARAMS = {n: set(act.params) for n, act in ALL.items()}
+SAVED_PARAMS["power_behavior"].update(("owner", "unit"))
+
+
+def _unique_args(pairs):
+    args = dict(pairs)
+    return args if len(args) == len(pairs) else None
+
+
+def saved_args(name, args):
+    if not isinstance(name, str) or name not in ALL or not isinstance(args, dict):
+        return False
+    if name == "power_behavior" and (args.get("event") not in ("lid", "power")
+                                     or args.get("behavior") not in ("sleep", "ignore")):
+        return False
+    return (REQUIRED.get(name, set()) <= args.keys() <= SAVED_PARAMS.get(name, set())
+            and all(isinstance(v, str) and not re.search(r"[\ud800-\udfff]", v) for v in args.values()))
+
+
+def saved(row, *, execute=False) -> list[tuple[str, Args]]:
+    """Читаем весь план. Пустое имя обозначает непонятный шаг, выкидывать его из плана нельзя."""
+    try:
+        raw = json.loads(row["steps"], object_pairs_hook=_unique_args)
+    except (ValueError, TypeError, RecursionError):
+        raw = None
+    steps = []
+    for item in raw if isinstance(raw, list) else [None]:
+        match item:
+            case [name, args] if saved_args(name, args):
+                steps.append((name, args))
+                continue
+        steps.append(("", {}))
+    if execute and (not steps or unfamiliar(steps)):
+        raise TropoError(UPDATE)
+    return steps
+
+
+def unfamiliar(steps):
+    return any(not n for n, _ in steps)
+
+
+def saved_description(name, args, *, tech=True):
+    return (describe(name, args, tech=tech) if name else "") or OTHER
+
+
 def stays(steps) -> str:
     """Шаги в сеансе человека снимок системы не хранит. Говорим об этом сразу, а не после отката."""
     session = any(n == "sound_on" or (n == "enable_unit" and a.get("unit") in SESSION_AUDIO) for n, a in steps)
@@ -1199,7 +1381,7 @@ def stays(steps) -> str:
 
 
 def service_names(steps):
-    return list(dict.fromkeys(a["unit"] for n, a in steps if "{unit}" in ALL[n].say and service(a["unit"])))
+    return list(dict.fromkeys(a["unit"] for n, a in steps if n and "{unit}" in ALL[n].say and service(a["unit"])))
 
 
 def without_names(text, units):

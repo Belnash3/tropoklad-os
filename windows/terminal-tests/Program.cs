@@ -11,6 +11,7 @@ using Tropo.Terminal;
 if (args.Length > 3 && args[0] == "--shlyuz") return GateTests.Live(args);
 if (args.Length == 1 && args[0] is "--pairs" or "--pairs-holdout") return KnopkiTests.Ambiguity(args[0] == "--pairs-holdout");
 if (args.Length == 1 && args[0] is "--train" or "--holdout") return KnopkiTests.Measure(args[0] == "--holdout");
+if (args.Length == 2 && args[0] == "--nadpisi") return NadpisiTests.Measure(args[1], Console.WriteLine).Passed;
 string folder = Path.Combine(Path.GetTempPath(), "tropo-terminal-" + Guid.NewGuid().ToString("N"));
 string file = Path.Combine(folder, "journal.jsonl");
 int failed = 0, passed = 0;

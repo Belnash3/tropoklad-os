@@ -88,7 +88,7 @@ static class Pet
 }
 
 /// <summary>Уголок малыша: монитор, он сам, табличка с железом и поле для просьбы. Рисунки общие с Linux, src/desktop/pet.</summary>
-sealed class Nook : Form, IScreen
+sealed class Nook : Form, IScreen, IHere
 {
     enum Wait { None, Agree, Line, Secret }
 
@@ -130,6 +130,9 @@ sealed class Nook : Form, IScreen
     readonly Gauges _gauges = new();
     readonly Reminders _reminders;
     readonly Brain _brain = Kit.Brain();
+    readonly int _hereProcess = System.Diagnostics.Process.GetCurrentProcess().Id;
+    readonly Here _here;
+    readonly Halo _halo;
     Kit? _kit;
     Updates? _updates;
     readonly string _file = Path.Combine(Kit.Home, "malysh.json");
@@ -162,6 +165,8 @@ sealed class Nook : Form, IScreen
         _reminders = new Reminders(Path.Combine(Kit.Home, "reminders.json"));
         Text = "Тропо";
         FormBorderStyle = FormBorderStyle.None;
+        _halo = new Halo(_hereProcess);
+        _here = new Here(this, Agree, null, "");
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = true;
         TopMost = true;
@@ -452,6 +457,7 @@ sealed class Nook : Form, IScreen
         if (_closing) return;
         if (action == Voice.ActionKind.Stop)
         {
+            _halo.Hide();
             if (VoiceRestricted) Halt();
             else VoiceNotice("Я остановился.");
             return;
@@ -539,6 +545,7 @@ sealed class Nook : Form, IScreen
         UnregisterVoiceKey();
         _voiceHere = false;
         if (!_closing) _voice.Disconnect();
+        _halo.Hide();
         base.OnHandleDestroyed(e);
     }
 
@@ -819,6 +826,7 @@ sealed class Nook : Form, IScreen
         if (disposing)
         {
             _closing = true;
+            _halo.Dispose();
             Interlocked.Exchange(ref _question, null)?.TrySetResult(null);
             UnregisterVoiceKey();
             _voice.Dispose();
@@ -1068,14 +1076,24 @@ sealed class Nook : Form, IScreen
 
     void Begin(string text)
     {
+        _halo.Hide();
         if (_working) return;
+        _here.Begin(text);
         _brain.Load();   // ключ могли сменить в терминале
+        if (_brain.Ready)
+        {
+            string who = _brain.Local
+                ? "Список останется на этом компьютере."
+                : $"Список увидит сервис {_brain.Host}.";
+            _here.Network(AskHere, who);
+        }
+        else _here.Network(null, "");
         _paper.Wipe();
         _paper.Add("› " + Memory.Hide(text), Dim);
         if (_updates?.Hear(text) == true) return;
         Start(() =>
         {
-            var chat = new Chat(this, _brain, new Memory(Path.Combine(Kit.Home, "memory.json")), new Reach(_reminders), Repair, Drive, () => Chat.Facts(DateTime.Now, Gauges.Words(_rows)), Puzzle);
+            var chat = new Chat(this, _brain, new Memory(Path.Combine(Kit.Home, "memory.json")), new Reach(_reminders), Repair, Drive, () => Chat.Facts(DateTime.Now, Gauges.Words(_rows)), Puzzle, _here);
             return chat.Hear(text);
         });
     }
@@ -1128,8 +1146,51 @@ sealed class Nook : Form, IScreen
     /// <summary>Сам не понял, а своего ключа у человека нет: спрашивает через наш сервер.</summary>
     bool Puzzle(string text) => Fixer().Hear(text);
 
+    Reply AskHere(List<object> talk, object[] tools)
+    {
+        if (_closing || _halted) throw new StopException("Я остановился.");
+        if (!_brain.Ready || _brain.Forgotten) throw new StopException("Ключ забыли в другом окне, поэтому остановился.");
+        _brainBusy = true;
+        try { return _brain.Ask(talk, tools); }
+        finally { _brainBusy = false; }
+    }
+
+    T HereOnWindow<T>(Func<T> read, T stopped)
+    {
+        if (_closing || IsDisposed || !IsHandleCreated) return stopped;
+        if (!InvokeRequired) return read();
+        try { return (T)Invoke(read); }
+        catch (InvalidOperationException) { return stopped; }
+    }
+
+    Glance IHere.Look() => _closing || _halted
+        ? new Glance { Why = "Я остановился." }
+        : Room.Glance(_hereProcess);
+
+    Glance IHere.Open(Section page) => _closing || _halted
+        ? new Glance { Why = "Я остановился." }
+        : Room.OpenPage(page, _hereProcess);
+
+    Rectangle? IHere.Again(View view, Thing thing) =>
+        _closing || _halted ? null : Room.Where(thing);
+
+    string IHere.Show(View view, Thing thing, string text) => HereOnWindow(
+        () => _closing || _halted ? "Я остановился." : _halo.Show(view, thing, thing.Box, text),
+        "Я остановился.");
+
+    bool IHere.Shown => HereOnWindow(() => _halo.Shown, false);
+
+    void IHere.Hide() => HereOnWindow(() =>
+    {
+        _halo.Hide();
+        return true;
+    }, false);
+
+    Rectangle IHere.Screen => SystemInformation.VirtualScreen;
+
     Result Drive(string task)
     {
+        ((IHere)this).Hide();
         Later(() =>
         {
             Mood("hands");
@@ -1144,8 +1205,9 @@ sealed class Nook : Form, IScreen
 
     void Halt()
     {
-        _voice.Cancel();
         _halted = true;
+        _halo.Hide();
+        _voice.Cancel();
         _brain.Cancel();
         Give(null);
     }

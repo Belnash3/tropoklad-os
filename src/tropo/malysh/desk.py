@@ -834,9 +834,20 @@ def decide(yes: bool) -> Result:
         return Result("Хорошо, ничего не трогаю.")
     if "local" in row:
         return live.accept(row["local"])
-    if row["action"] == "sound_on":
-        from .. import actions
+    from .. import actions
+    from . import root
 
+    name = row.get("action")
+    args = row.get("args")
+    if name == "undo":
+        valid = isinstance(args, dict) and set(args) == {"id"} and type(args["id"]) is int
+    elif name == "sound_on":
+        valid = row.get("args", {}) == {}
+    else:
+        valid = actions.saved_args(name, args) and name in root.CHECKS
+    if not valid or (name != "sound_on" and not isinstance(row.get("said"), str)):
+        return Result(actions.UPDATE, False)
+    if name == "sound_on":
         if actions.ALL["sound_on"].run({}).ok and actions.proven([("sound_on", {})]):
             return Result("Звук включён.")
         return Result("Не удалось подтвердить, что звук включён.", False)

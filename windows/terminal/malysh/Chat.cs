@@ -78,11 +78,16 @@ public sealed class Chat
     readonly Func<string, Result> _work;
     readonly Func<string> _facts;
     readonly Func<string, bool>? _gate;
+    readonly Here? _here;
 
     /// <param name="repair">Починка и установка: всё, что меняет систему, идёт через Engine.</param>
     /// <param name="work">Агент с настоящей мышью. Зовём его только после «да».</param>
     public Chat(IScreen screen, Brain brain, Memory memory, IReach reach, Action<Wish> repair, Func<string, Result> work, Func<string> facts, Func<string, bool>? gate = null)
+        : this(screen, brain, memory, reach, repair, work, facts, gate, null) { }
+
+    internal Chat(IScreen screen, Brain brain, Memory memory, IReach reach, Action<Wish> repair, Func<string, Result> work, Func<string> facts, Func<string, bool>? gate, Here? here = null)
     {
+        _here = here;
         _screen = screen;
         _brain = brain;
         _memory = memory;
@@ -118,11 +123,18 @@ public sealed class Chat
         Wish trouble = Words.Read(text);
         if (Diagnosis.Handles(trouble.Intent)) { _repair(trouble); return true; }
         string clean = Memory.Hide(text);
+        if (_here?.Answer(clean) is { } shown)
+        {
+            _memory.Add(clean, shown.Said);
+            return Say(shown.Said, shown.Ok);
+        }
         var (quick, wish, talk, ask) = Phrases.Decide(text, clean, _reach.Count, _brain.Ready);
         if (ask != "") return Say(ask);
         if (quick != null) return Do(new[] { quick }, clean);
         if (wish.Intent is Intent.Unknown && Spravka.Book.Answer(clean) is { } known)
         {
+            string offer = _here?.Offer(clean) ?? "";
+            if (offer != "") known += "\n" + offer;
             _memory.Add(clean, known);
             return Say(known);
         }

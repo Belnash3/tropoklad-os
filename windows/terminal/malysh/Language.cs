@@ -16,6 +16,27 @@ public static partial class Permit
     static readonly HashSet<string> RiskWords = new(Tokens(LanguageData.RiskWords));
     static readonly HashSet<string> Trigrams = new(Tokens(LanguageData.Trigrams));
 
+    static readonly ILookup<char, string> EraseRoots = Tokens(LanguageData.Erase).ToLookup(s => s[0]);
+    static readonly HashSet<string> EraseWords = new(Tokens(LanguageData.EraseWords));
+    static readonly string[] EraseSigns = Tokens(LanguageData.EraseSigns);
+
+    /// <summary>Узнаёт «удалить» на чужом языке. Не узнал: останется обычный вопрос о незнакомом слове.</summary>
+    internal static bool Erases(string name)
+    {
+        string low = name.ToLowerInvariant();
+        return EraseSigns.Any(low.Contains) || Erased(low.Replace("&", "")) || low.IndexOf('&') >= 0 && Erased(low.Replace('&', ' '));
+    }
+
+    static bool Erased(string text)
+    {
+        // «ö» и «ń» это буква и знак над ней: знак убираем.
+        var plain = new System.Text.StringBuilder();
+        foreach (char c in text.Normalize(System.Text.NormalizationForm.FormD))
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                plain.Append(char.IsLetter(c) ? c switch { 'ł' => 'l', 'ø' => 'o', 'đ' => 'd', 'ı' => 'i', _ => c } : ' ');
+        return Tokens(plain.ToString()).Any(word => EraseWords.Contains(word) || EraseRoots[word[0]].Any(root => word.StartsWith(root, StringComparison.Ordinal)));
+    }
+
     // Имена документов и людей не голосуют за язык окна.
     static bool Item(Thing t) => t.Kind is "ListItem" or "TreeItem" or "DataItem" or "Document" or "Edit";
 
@@ -73,6 +94,8 @@ public static partial class Permit
     {
         if (view.Surface != Surface.Window) return null;
         Verdict Ask() => Verdict.Ask($"Язык незнаком. Нажать «{t.Name}»?");
+        // Длинная надпись это чаще заголовок, а имя файла может быть любым: там решит человек.
+        if (!Item(t) && Tokens(t.Name).Length <= 5 && Erases(t.Name)) return Verdict.No($"«{Short(t.Name)}» похоже на удаление. Такое нажимаешь только ты.");
         var signal = ReadLabel(t.Name, Item(t));
         if (signal is Signal.Unknown or Signal.Foreign && Ordinary.IsMatch(t.Name)) signal = Signal.Local;
         if (signal == Signal.Foreign) return Ask();
