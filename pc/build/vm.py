@@ -119,5 +119,11 @@ with subprocess.Popen(cmd) as q:
 data=log.read_text(errors="replace")
 print(name,round(time.monotonic()-start),"s",q.returncode,flush=True)
 if "@@START" not in data:print(data[-500:])
-sys.exit(int("@@END" not in data))
+required = ["@@END"]
+if args.test == "probe":
+    required.extend(["@@TERMINAL", "@@PULSE", "@@COMMUNITY", "@@PROBE"])
+missing = [marker for marker in required if marker not in data.splitlines()]
+if missing:
+    print("Missing checks:", ", ".join(missing))
+sys.exit(int(bool(missing)))
 
