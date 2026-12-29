@@ -5,7 +5,8 @@ test -e /.dockerenv && mountpoint -q /fs && test -f /fs/etc/tropoklad/login.toml
 startdir=/tro/pkg
 pkgdir=/tmp/payload
 source /tro/pkg/PKGBUILD
-pkgver=0.5.0
+pkgver=0.5.1.preview
+sed -i 's/^VERSION_ID=.*/VERSION_ID="0.5.1-preview"/' /fs/etc/os-release
 python(){ :; }
 package
 unset -f python
@@ -105,5 +106,8 @@ chroot /fs /usr/bin/tropo --version
 chroot /fs /usr/bin/python3 -IB -c 'import gi, pam, aiohttp;gi.require_version("GtkLayerShell","0.1");from gi.repository import GtkLayerShell'
 chroot /fs /usr/bin/tropo-asr ru </dev/null >/dev/null
 test ! -e /fs/usr/bin/Hyprland && test ! -e /fs/usr/bin/ollama
+chroot /fs /usr/bin/python3 -IB -m unittest discover -s /usr/lib/tropoklad/community
+test -x /fs/usr/bin/tropo-community
+test -e /fs/usr/lib/tropo/app/tropo/malysh/settings.json
 printf 'STAGE READY\n'
 

@@ -8,7 +8,7 @@ test -s live.iso
 test -d fs/usr/lib/modules/7.3.11-arch1-2
 mkdir -p tmp/$edition
 ( cd out; sha512sum "$edition.sfs" | sed -E 's/  .*/  airootfs.sfs/' ) >tmp/$edition/airootfs.sha512
-echo "0.5.0-$edition" >tmp/$edition/version
+echo "0.5.1-preview-$edition" >tmp/$edition/version
 python3 - "$edition" <<'PY'
 from pathlib import Path
 import sys

@@ -12,6 +12,7 @@ for d in fs out cache tmp files db tiny tiny-model;do
 done
 mkdir -p tmp files out cache
 sha256sum -c pc/build/inputs.sha256
+sha256sum --quiet -c pc/build/upstream.sha256
 python3 -B -m unittest discover -s pc/tests
 for f in pc/build/*.sh pc/runtime/{screen,start,tropo-manage,tropo-session,tropo-tools} pc/tests/*.sh;do bash -n "$f";done
 if [[ $action == check ]];then exit 0;fi

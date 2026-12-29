@@ -34,6 +34,16 @@ for old,new in {"org.kde.kcalc":"galculator","org.kde.konsole":"foot","org.kde.d
     s=s.replace('"'+old+'"','"'+new+'"')
 s=s.replace('sh("kstart", "--application", app.id, timeout=15)',
             'sh("systemd-run", "--user", "--collect", "--quiet", "--property=ExitType=cgroup", "--unit=app-" + app.id + "-tropo-" + str(time.monotonic_ns()), "gtk-launch", app.id, timeout=15)')
+s=section(s,'    program = "kcmshell6"', '    note = " Менять здесь', """    command = {
+        "kcm_pulseaudio": ("pavucontrol",),
+        "kcm_networkmanagement": ("nm-connection-editor",),
+        "kcm_bluetooth": ("blueman-manager",),
+    }.get(module, ("tropo-desk", "settings"))
+    if sh("systemd-run", "--user", "--collect", "--property=Type=exec", "--", *command)[0]:
+        return Result(f"Не удалось запустить «{title}».", False)
+    if command[0] == "tropo-desk":
+        return Result("Открыл общие настройки Тропоклада. Отдельной страницы для этого модуля KDE здесь нет.")
+""")
 p.write_text(s)
 p=app/"malysh/talk.py"
 s=p.read_text().replace("Arch Linux, KDE Plasma","Arch Linux, Тропоклад с Sway")

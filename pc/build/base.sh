@@ -30,7 +30,7 @@ cp /fs/usr/lib/modules/*/vmlinuz /fs/boot/vmlinuz-linux
 cat >/fs/etc/os-release <<'EOF'
 NAME="Тропоклад OS"
 PRETTY_NAME="Тропоклад OS 0.5 · Полярная ночь"
-VERSION_ID="0.5.0"
+VERSION_ID="0.5.1-preview"
 ID=tropoklad
 ID_LIKE=arch
 BUILD_ID=rolling

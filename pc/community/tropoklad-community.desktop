@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Сообщество
+Comment=Общий чат, личные сообщения и вычисления
+Exec=tropo-community
+Icon=system-users
+Categories=Network;Chat;
+Terminal=false

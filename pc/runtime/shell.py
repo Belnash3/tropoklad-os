@@ -254,7 +254,7 @@ class Desk:
         self.folder=Path(base) if base and Path(base)!=HOME else HOME/"Рабочий стол"
         self.folder.mkdir(exist_ok=True,parents=True)
         self.links=Path("/usr/share/applications")
-        self.pinned=["tropoklad-install" if LIVE else "tropoklad-system","thunar","foot","firefox","tropoklad-chat","tropoklad-link"]
+        self.pinned=["tropoklad-install" if LIVE else "tropoklad-system","thunar","foot","firefox","tropoklad-chat","tropoklad-community","tropoklad-link"]
         if not (CFG/"icons-ready").exists():
             for app in self.pinned:
                 target=self.links/(app+".desktop")
@@ -789,6 +789,7 @@ class Desk:
         for row in self.listbox.get_children():self.listbox.remove(row)
         commands=[("Поговорить с Тропо","Win + Shift + A",("chat",)),("Приложения","Win + Alt + Пробел",("apps",)),
           ("Настройки рабочего стола","Win + Shift + S",("settings",)),("Горячие клавиши","Win + /",("keys",)),
+          ("Сообщество","Чаты и вычисления",("tropo-community",)),
           ("Tropo Link","Удалённый доступ",("link",)),("Проверка и восстановление","Система",("system",)),
           ("Оформление","Палитры Omarchy",("themes",)),("Снимок области","Print",("tropo-tools","region")),
           ("Извлечь текст с экрана","Alt + Print",("tropo-tools","ocr")),("Запись экрана","Ctrl + Print",("tropo-tools","record")),

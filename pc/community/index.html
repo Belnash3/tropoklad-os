@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Тропоклад · Сообщество</title><link rel="stylesheet" href="/style.css">
+<body>
+<form id="login"><div class="brand">✳　Т Р О П О К Л А Д</div><h1>Сообщество</h1>
+<p>Общий чат, личные сообщения и помощь с вычислениями.</p>
+<label>Личный ключ<input required type="password" id="token" autocomplete="off"></label>
+<button>Войти</button><small>Ключ выдаёт владелец сервера. Он хранится в памяти этой вкладки до выхода.</small></form>
+<main hidden id="space">
+<header><b class="brand">✳　ТРОПОКЛАД</b><span id="who"></span><span id="balance"></span><button id="leave">Выйти</button></header>
+<nav><button id="all">#　Общий чат</button><button id="compute">◇　Вычисления</button>
+<button id="manage">▣　Мой ПК и баллы</button><h3>Личные чаты</h3><div id="people"></div></nav>
+<section id="talk"><h2 id="title"></h2><small id="privacy"></small><div id="messages" role="log"></div>
+<form id="compose"><textarea required id="body" placeholder="Написать сообщение…" aria-label="Сообщение" rows="2"></textarea><button>Отправить</button></form></section>
+<section id="pool" hidden><h2>Вычисления</h2>
+<p>Запрос видят координатор и выбранный участник. Не отправляйте секреты. Результат может быть ошибочным.</p>
+<form id="request"><label>Кто выполнит задание<select id="target" required></select></label>
+<textarea id="payload" required rows="5" aria-label="Задание"></textarea><button id="submitJob">Отправить за 1 балл</button></form>
+<h3>Мои последние задания</h3><div id="jobs"></div></section>
+<section id="mine" hidden><h2>Мой ПК</h2>
+<p>Разрешите одному участнику отправлять запросы на этот компьютер. Исполнитель подключается к серверу сам.</p>
+<article><strong id="grantState"></strong>
+<form id="grantForm"><label>Кому помочь<select id="friend" required></select></label>
+<label>Сколько заданий принять за час<input id="count" type="number" min="1" max="20" value="1" required></label>
+<button>Создать временный ключ</button></form>
+<div id="granted" hidden><label id="keyBox">Ключ исполнителя · показывается один раз<input readonly id="workerKey" autocomplete="off"></label>
+<small>Только для своего ПК. Не передавайте ключ собеседнику. Введите его в терминале после запуска команды.</small>
+<button id="stop">Отозвать ключ и вернуть резервы</button></div></article>
+<details><summary>Как запустить исполнителя</summary>
+<p>Выберите одну команду. Замените ИМЯ на локальную модель Ollama или ID на полный ID подготовленного образа GCC для rootless Podman.</p><pre id="commands"></pre>
+<p>По умолчанию принимается одна задача. Для нескольких укажите --limit с тем же числом. Ctrl+C прерывает приём. Отзыв ключа отключает доступ к серверу, но не гарантирует остановку уже запущенной локальной модели.</p></details>
+<h3>Операции с баллами</h3><div id="ledger"></div></section>
+</main><div role="alert" hidden id="error"></div><script src="/app.js"></script></body></html>
